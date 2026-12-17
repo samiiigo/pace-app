@@ -13,6 +13,9 @@
 		7BDCE44B3C1C877F67ADE16B /* AppRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C4FA6E0FC07E4593D58C5F /* AppRouter.swift */; };
 		8B966E0733FA8095D0BA5647 /* TodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2920ECA913445A680A269B58 /* TodayView.swift */; };
 		C8B55A52164F18F0391CA6EB /* PaceUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 700DDCAC9432BDD31B28B150 /* PaceUITests.swift */; };
+		05BAA1B21C97368F500817C3 /* InboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05BAA1B21C97368F500817C0 /* InboxView.swift */; };
+		05BAA1B21C97368F500817C4 /* InboxAssignment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05BAA1B21C97368F500817C1 /* InboxAssignment.swift */; };
+		42CAF79B66D744B39BED22F0 /* AssignmentDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42CAF79B66D744B39BED22F1 /* AssignmentDetail.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -33,6 +36,9 @@
 		BDD72BFE63183A73367C4752 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		CE46FCF0FC7B610072AB9260 /* Pace.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Pace.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D30E9CF67DF4B00B186DAA07 /* PaceUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PaceUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		05BAA1B21C97368F500817C0 /* InboxView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InboxView.swift; sourceTree = "<group>"; };
+		05BAA1B21C97368F500817C1 /* InboxAssignment.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InboxAssignment.swift; sourceTree = "<group>"; };
+		42CAF79B66D744B39BED22F1 /* AssignmentDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssignmentDetail.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -92,6 +98,7 @@
 		53BDCBE1767EC45DB4B4444E /* Features */ = {
 			isa = PBXGroup;
 			children = (
+				05BAA1B21C97368F500817C2 /* Inbox */,
 				37DD40687EC9F2975BE8C086 /* Today */,
 			);
 			path = Features;
@@ -130,6 +137,16 @@
 				BDD72BFE63183A73367C4752 /* Foundation.framework */,
 			);
 			name = iOS;
+			sourceTree = "<group>";
+		};
+		05BAA1B21C97368F500817C2 /* Inbox */ = {
+			isa = PBXGroup;
+			children = (
+				42CAF79B66D744B39BED22F1 /* AssignmentDetail.swift */,
+				05BAA1B21C97368F500817C1 /* InboxAssignment.swift */,
+				05BAA1B21C97368F500817C0 /* InboxView.swift */,
+			);
+			path = Inbox;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -232,6 +249,9 @@
 				7BDCE44B3C1C877F67ADE16B /* AppRouter.swift in Sources */,
 				03C2E015EE08387ED5DCA6DF /* PaceApp.swift in Sources */,
 				8B966E0733FA8095D0BA5647 /* TodayView.swift in Sources */,
+				42CAF79B66D744B39BED22F0 /* AssignmentDetail.swift in Sources */,
+				05BAA1B21C97368F500817C4 /* InboxAssignment.swift in Sources */,
+				05BAA1B21C97368F500817C3 /* InboxView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
