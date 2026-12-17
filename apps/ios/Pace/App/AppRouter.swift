@@ -33,7 +33,7 @@ struct AppRouter: View {
     @State private var focusedTask: StudyTask?
     @State private var day = Date.now
 
-    private var usesCustomHeader: Bool { tab == .today || tab == .inbox }
+    private var usesCustomHeader: Bool { tab != .week }
     private var palette: TodayPalette { TodayPalette(scheme: scheme) }
     private var tasks: [StudyTask] { plan.sessions.sorted { $0.startsAt < $1.startsAt } }
     private var nextToday: StudyTask? {
@@ -81,9 +81,13 @@ struct AppRouter: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 tabBar
             }
+            .navigationDestination(isPresented: $showingActivity) {
+                ActivityView(lastSync: plan.lastSync, today: today, source: tab) {
+                    showingActivity = false
+                }
+            }
             .navigationDestination(item: $assignmentRoute, destination: assignmentDetail)
         }
-        .sheet(isPresented: $showingActivity) { activity }
         .sheet(item: $focusedTask) { task in FocusView(task: task) }
         .preferredColorScheme(appearance == "Light" ? .light : appearance == "Dark" ? .dark : nil)
         .tint(.blue)
@@ -126,28 +130,11 @@ struct AppRouter: View {
             Text(day, format: .dateTime.weekday(.wide).month(.wide).day()).font(.title2.bold())
             TaskGroup(tasks: tasks.filter { calendar.isDate($0.startsAt, inSameDayAs: day) }, completed: $plan.completed, onSelect: openAssignment)
         case .settings:
-            Text("Appearance").font(.title2.bold())
-            VStack(spacing: 0) {
-                ForEach(["System", "Light", "Dark"], id: \.self) { mode in
-                    Button {
-                        appearance = mode
-                    } label: {
-                        HStack {
-                            Text(mode).foregroundStyle(.primary)
-                            Spacer()
-                            if appearance == mode { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
-                        }.padding(16)
-                    }
-                    .accessibilityAddTraits(appearance == mode ? .isSelected : [])
-                    if mode != "Dark" { Divider().padding(.leading, 16) }
-                }
-            }.paceCard()
-            Text("Connections").font(.title2.bold())
-            VStack(spacing: 0) {
-                connectionRow("Canvas")
-                Divider().padding(.leading, 16)
-                connectionRow("Calendar")
-            }.paceCard()
+            SettingsView(
+                appearance: $appearance, plan: plan, manualAssignments: manual,
+                assignmentEdits: assignmentEdits,
+                onActivity: { showingActivity = true }
+            )
         }
     }
 
@@ -202,6 +189,23 @@ struct AppRouter: View {
     }
 
     private var tabBar: some View {
+        Group {
+            if #available(iOS 26.0, *) {
+                tabBarButtons
+                    .glassEffect(.regular, in: Capsule())
+            } else {
+                tabBarButtons
+                    .background(palette.card, in: Capsule())
+                    .overlay { Capsule().strokeBorder(palette.border) }
+                    .shadow(color: .black.opacity(0.10), radius: 5, y: 3)
+            }
+        }
+        .frame(maxWidth: 580)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+    }
+
+    private var tabBarButtons: some View {
         HStack(spacing: 4) {
             ForEach(PaceTab.allCases, id: \.self) { item in
                 Button {
@@ -225,42 +229,5 @@ struct AppRouter: View {
             }
         }
         .padding(4)
-        .background(palette.card, in: Capsule())
-        .overlay { Capsule().strokeBorder(palette.border) }
-        .shadow(color: .black.opacity(0.10), radius: 5, y: 3)
-        .frame(maxWidth: 580)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 8)
-    }
-
-    private var activity: some View {
-        NavigationStack {
-            List {
-                Section("Sync history") {
-                    if let lastSync = plan.lastSync {
-                        LabeledContent("Last successful sync") {
-                            Text(lastSync, format: .dateTime.month().day().hour().minute())
-                        }
-                    } else {
-                        Text("No sync activity yet").foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .navigationTitle("Activity")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { showingActivity = false }
-                }
-            }
-        }
-    }
-
-    private func connectionRow(_ name: String) -> some View {
-        HStack {
-            Text(name)
-            Spacer()
-            Text("Not connected").foregroundStyle(.secondary)
-        }.padding(16)
     }
 }

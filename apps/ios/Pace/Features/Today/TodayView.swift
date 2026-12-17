@@ -1,7 +1,7 @@
 import Combine
 import SwiftUI
 
-struct StudyTask: Identifiable, Decodable {
+struct StudyTask: Identifiable, Codable {
     let id: String
     let assignmentID: String
     let title: String
@@ -14,7 +14,7 @@ struct StudyTask: Identifiable, Decodable {
     let paceAdjustmentPercent: Int?
     let publicationStatus: PublicationStatus?
 
-    enum PublicationStatus: String, Decodable {
+    enum PublicationStatus: String, Codable {
         case proposed = "Proposed"
         case published = "Published"
 

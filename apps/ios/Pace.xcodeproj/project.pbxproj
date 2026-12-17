@@ -16,6 +16,8 @@
 		05BAA1B21C97368F500817C3 /* InboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05BAA1B21C97368F500817C0 /* InboxView.swift */; };
 		05BAA1B21C97368F500817C4 /* InboxAssignment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05BAA1B21C97368F500817C1 /* InboxAssignment.swift */; };
 		42CAF79B66D744B39BED22F0 /* AssignmentDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42CAF79B66D744B39BED22F1 /* AssignmentDetail.swift */; };
+		DB6E047D37A34B588A100003 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB6E047D37A34B588A100001 /* SettingsView.swift */; };
+		DB6E047D37A34B588A100004 /* ActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB6E047D37A34B588A100002 /* ActivityView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -39,6 +41,8 @@
 		05BAA1B21C97368F500817C0 /* InboxView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InboxView.swift; sourceTree = "<group>"; };
 		05BAA1B21C97368F500817C1 /* InboxAssignment.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InboxAssignment.swift; sourceTree = "<group>"; };
 		42CAF79B66D744B39BED22F1 /* AssignmentDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssignmentDetail.swift; sourceTree = "<group>"; };
+		DB6E047D37A34B588A100001 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		DB6E047D37A34B588A100002 /* ActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -100,6 +104,7 @@
 			children = (
 				05BAA1B21C97368F500817C2 /* Inbox */,
 				37DD40687EC9F2975BE8C086 /* Today */,
+				DB6E047D37A34B588A100005 /* Settings */,
 			);
 			path = Features;
 			sourceTree = "<group>";
@@ -147,6 +152,15 @@
 				05BAA1B21C97368F500817C0 /* InboxView.swift */,
 			);
 			path = Inbox;
+			sourceTree = "<group>";
+		};
+		DB6E047D37A34B588A100005 /* Settings */ = {
+			isa = PBXGroup;
+			children = (
+				DB6E047D37A34B588A100001 /* SettingsView.swift */,
+				DB6E047D37A34B588A100002 /* ActivityView.swift */,
+			);
+			path = Settings;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -249,6 +263,8 @@
 				7BDCE44B3C1C877F67ADE16B /* AppRouter.swift in Sources */,
 				03C2E015EE08387ED5DCA6DF /* PaceApp.swift in Sources */,
 				8B966E0733FA8095D0BA5647 /* TodayView.swift in Sources */,
+				DB6E047D37A34B588A100004 /* ActivityView.swift in Sources */,
+				DB6E047D37A34B588A100003 /* SettingsView.swift in Sources */,
 				42CAF79B66D744B39BED22F0 /* AssignmentDetail.swift in Sources */,
 				05BAA1B21C97368F500817C4 /* InboxAssignment.swift in Sources */,
 				05BAA1B21C97368F500817C3 /* InboxView.swift in Sources */,

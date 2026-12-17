@@ -12,6 +12,14 @@ final class PaceUITests: XCTestCase {
 
         app.buttons["View activity and sync log"].tap()
         XCTAssertTrue(app.staticTexts["No sync activity yet"].waitForExistence(timeout: 5))
+        app.buttons["Back to Today"].tap()
+
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.staticTexts["Account & appearance"].waitForExistence(timeout: 5))
+        app.buttons["Activity"].tap()
+        XCTAssertTrue(app.staticTexts["No sync activity yet"].waitForExistence(timeout: 5))
+        app.buttons["Back to Settings"].tap()
+        XCTAssertTrue(app.staticTexts["Account & appearance"].waitForExistence(timeout: 5))
     }
 
     func testInboxNavigation() {
