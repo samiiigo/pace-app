@@ -22,24 +22,23 @@ struct SettingsView: View {
             Button(action: onActivity) {
                 Label("Activity", systemImage: "clock.arrow.circlepath")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(palette.accent)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
-                    .background(palette.card, in: Capsule())
-                    .overlay { Capsule().strokeBorder(palette.border) }
             }
-            .buttonStyle(.plain)
+            .controlSize(.large)
+            .paceButton()
         }
 
         SettingsGroup("Account & appearance") {
             row("Local workspace", detail: "Manual mode")
             Divider().padding(.leading, 16)
-            Picker("Appearance", selection: $appearance) {
-                ForEach(["System", "Light", "Dark"], id: \.self) { mode in
-                    Text(mode).tag(mode)
+            LabeledContent("Appearance") {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(["System", "Light", "Dark"], id: \.self) { mode in
+                        Text(mode).tag(mode)
+                    }
                 }
+                .labelsHidden()
+                .pickerStyle(.menu)
             }
-            .pickerStyle(.menu)
             .padding(.horizontal, 16)
             .frame(minHeight: 52)
         }
@@ -162,7 +161,7 @@ struct SettingsGroup<Content: View>: View {
                 .padding(.horizontal, 4)
                 .accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) { content }
-                .background(palette.card, in: RoundedRectangle(cornerRadius: 24))
+                .paceCard()
         }
     }
 }

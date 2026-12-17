@@ -12,6 +12,7 @@ struct StudyTask: Identifiable, Codable {
     let dueAt: Date?
     let steps: [String]
     let paceAdjustmentPercent: Int?
+    var isPinned: Bool? = nil
     let publicationStatus: PublicationStatus?
 
     enum PublicationStatus: String, Codable {
@@ -43,7 +44,14 @@ struct ScheduleConflict: Decodable {
     let suggestedSession: StudyTask
 }
 
+struct BusyEvent: Identifiable {
+    let id: String
+    let title: String
+    let interval: DateInterval
+}
+
 struct StudyPlan {
+    var busyEvents: [BusyEvent] = []
     var assignments: [InboxAssignment] = []
     var sessions: [StudyTask] = []
     var completed: Set<StudyTask.ID> = []
@@ -52,8 +60,25 @@ struct StudyPlan {
 }
 
 extension View {
+    @ViewBuilder
     func paceCard() -> some View {
-        background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24))
+        let shape = RoundedRectangle(cornerRadius: 24)
+        if #available(iOS 26, *) {
+            clipShape(shape).glassEffect(.regular, in: shape)
+        } else {
+            clipShape(shape).background(.regularMaterial, in: shape)
+        }
+    }
+
+    @ViewBuilder
+    func paceButton(prominent: Bool = false) -> some View {
+        if #available(iOS 26, *) {
+            if prominent { buttonStyle(.glassProminent) }
+            else { buttonStyle(.glass) }
+        } else {
+            if prominent { buttonStyle(.borderedProminent) }
+            else { buttonStyle(.bordered) }
+        }
     }
 }
 
@@ -69,55 +94,13 @@ struct CourseIcon: View {
     }
 }
 
-struct WeekStrip: View {
-    @Binding var day: Date
-    let tasks: [StudyTask]
-    @Environment(\.calendar) private var calendar
-
-    private var days: [Date] {
-        guard let week = calendar.dateInterval(of: .weekOfYear, for: day) else { return [] }
-        return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: week.start) }
-    }
-
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(days, id: \.self) { date in
-                let selected = calendar.isDate(date, inSameDayAs: day)
-                let hasSessions = tasks.contains { calendar.isDate($0.startsAt, inSameDayAs: date) }
-                Button {
-                    day = date
-                } label: {
-                    VStack(spacing: 5) {
-                        Text(date, format: .dateTime.weekday(.abbreviated)).font(.caption.weight(.medium))
-                        Text(date, format: .dateTime.day()).font(.title3.weight(.semibold))
-                        Circle().fill(hasSessions ? (selected ? Color.white : Color.blue) : Color.clear)
-                            .frame(width: 5, height: 5)
-                    }
-                    .foregroundStyle(selected ? Color.white : Color.primary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(selected ? Color.blue : Color.clear, in: RoundedRectangle(cornerRadius: 16))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(date, format: .dateTime.weekday(.wide).month(.wide).day()))
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
-        }
-        .padding(8)
-        .paceCard()
-    }
-}
-
 struct TodayPalette {
     let scheme: ColorScheme
 
-    var background: Color { color(0xF2F2F7, 0x111113) }
-    var card: Color { color(0xFFFFFF, 0x1C1C1E) }
+    var background: Color { Color(uiColor: .systemGroupedBackground) }
     var secondary: Color { color(0x5E5E66, 0xA0A0A8) }
     var border: Color { color(0xE5E5EA, 0x2C2C2E) }
     var accent: Color { color(0x0066D6, 0x409CFF) }
-    var onAccent: Color { color(0xFFFFFF, 0x001D3D) }
-    var selection: Color { color(0xE5F0FF, 0x003870) }
     var success: Color { color(0x0D4722, 0xB8ECC8) }
     var successBackground: Color { color(0xE6F4EA, 0x143822) }
     var warning: Color { color(0x5C3500, 0xFFE0A9) }
@@ -228,7 +211,7 @@ struct TodayView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.card, in: RoundedRectangle(cornerRadius: 24))
+        .paceCard()
     }
 
     private var header: some View {
@@ -288,10 +271,10 @@ struct TodayView: View {
             Image(systemName: icon)
                 .font(.system(size: 19, weight: .medium))
                 .foregroundStyle(palette.accent)
-                .frame(width: 44, height: 44)
-                .background(palette.card, in: Circle())
-                .overlay { Circle().strokeBorder(palette.border) }
         }
+        .buttonBorderShape(.circle)
+        .controlSize(.large)
+        .paceButton()
         .accessibilityLabel(label)
     }
 
@@ -346,7 +329,7 @@ struct TodayView: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(palette.card, in: RoundedRectangle(cornerRadius: 24))
+            .paceCard()
         }
     }
 
@@ -394,21 +377,18 @@ struct TodayView: View {
             }
             .font(.system(size: labelSize, weight: .semibold))
             .foregroundStyle(palette.accent)
-            .padding(.horizontal, 4)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
         }
+        .controlSize(.large)
+        .paceButton()
     }
 
     private func focusButton(_ task: StudyTask, action: String, running: Bool) -> some View {
         Button { focus.toggle(task) } label: {
             Label(action, systemImage: running ? "pause.fill" : "play.fill")
                 .font(.system(size: labelSize, weight: .semibold))
-                .foregroundStyle(palette.onAccent)
-                .padding(.horizontal, 24)
-                .frame(minHeight: 44)
-                .background(palette.accent, in: Capsule())
         }
+        .controlSize(.large)
+        .paceButton(prominent: true)
     }
 
     private func scheduleCheck(_ conflict: ScheduleConflict) -> some View {
@@ -440,7 +420,7 @@ struct TodayView: View {
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.card, in: RoundedRectangle(cornerRadius: 24))
+                .paceCard()
                 .contentShape(RoundedRectangle(cornerRadius: 24))
             }
             .accessibilityIdentifier("bookBuffer")
@@ -458,7 +438,7 @@ struct TodayView: View {
                         .foregroundStyle(palette.accent)
                         .padding(.vertical, 4)
                         .contentShape(Rectangle())
-                }
+                }.paceButton()
             }
             .padding(.horizontal, 4)
 
@@ -470,8 +450,7 @@ struct TodayView: View {
                     upcomingRow(task)
                 }
             }
-            .background(palette.card)
-            .clipShape(RoundedRectangle(cornerRadius: 24))
+            .paceCard()
         }
     }
 
@@ -513,48 +492,6 @@ struct TodayView: View {
     }
 }
 
-struct TaskGroup: View {
-    let tasks: [StudyTask]
-    @Binding var completed: Set<StudyTask.ID>
-    let onSelect: (StudyTask) -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            if tasks.isEmpty {
-                Text("Nothing scheduled here.").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(24)
-            }
-            ForEach(tasks) { task in
-                HStack(spacing: 10) {
-                    Button {
-                        if completed.contains(task.id) { completed.remove(task.id) } else { completed.insert(task.id) }
-                    } label: {
-                        Image(systemName: completed.contains(task.id) ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 24))
-                            .foregroundStyle(completed.contains(task.id) ? Color.blue : Color.secondary)
-                            .frame(width: 44, height: 44)
-                    }.buttonStyle(.plain)
-                    .accessibilityLabel(completed.contains(task.id) ? "Reopen \(task.title)" : "Complete \(task.title)")
-                    Button { onSelect(task) } label: {
-                        HStack(spacing: 8) {
-                            CourseIcon(task: task)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(task.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                                Text("\(task.course) · \(task.minutes) min").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 2)
-                            VStack(alignment: .trailing, spacing: 4) {
-                                Text(task.time).font(.caption2).foregroundStyle(.secondary)
-                                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                    }.buttonStyle(.plain)
-                }.padding(.vertical, 12).padding(.horizontal, 12)
-                if task.id != tasks.last?.id { Divider().padding(.leading, 66) }
-            }
-        }.paceCard()
-    }
-}
-
 struct FocusView: View {
     private let task: StudyTask?
     private let title: String
@@ -590,9 +527,9 @@ struct FocusView: View {
             if let minutes { Text("\(minutes) min planned").foregroundStyle(.secondary) }
             Spacer()
             Button { running.toggle() } label: {
-                Label(running ? "Pause" : "Resume", systemImage: running ? "pause.fill" : "play.fill").frame(maxWidth: .infinity).padding(12)
-            }.buttonStyle(.borderedProminent)
-            Button("End session") { dismiss() }.font(.headline).padding(12)
+                Label(running ? "Pause" : "Resume", systemImage: running ? "pause.fill" : "play.fill").frame(maxWidth: .infinity)
+            }.controlSize(.large).paceButton(prominent: true)
+            Button("End session") { dismiss() }.controlSize(.large).paceButton()
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

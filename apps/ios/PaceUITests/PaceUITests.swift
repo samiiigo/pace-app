@@ -12,14 +12,25 @@ final class PaceUITests: XCTestCase {
 
         app.buttons["View activity and sync log"].tap()
         XCTAssertTrue(app.staticTexts["No sync activity yet"].waitForExistence(timeout: 5))
-        app.buttons["Back to Today"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
 
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.staticTexts["Account & appearance"].waitForExistence(timeout: 5))
         app.buttons["Activity"].tap()
         XCTAssertTrue(app.staticTexts["No sync activity yet"].waitForExistence(timeout: 5))
-        app.buttons["Back to Settings"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Account & appearance"].waitForExistence(timeout: 5))
+    }
+
+    func testWeekNavigation() {
+        let app = XCUIApplication()
+        app.launch()
+        app.tabBars.buttons["Week"].tap()
+        XCTAssertTrue(app.buttons["Next week"].waitForExistence(timeout: 5))
+        app.buttons["Next week"].tap()
+        app.buttons["Previous week"].tap()
+        app.tabBars.buttons["Today"].tap()
+        XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: 5))
     }
 
     func testInboxNavigation() {
@@ -66,9 +77,18 @@ final class PaceUITests: XCTestCase {
         app.buttons["Save"].tap()
         XCTAssertTrue(app.staticTexts["75 min"].waitForExistence(timeout: 5))
 
-        app.buttons["assignmentBack"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()
+        XCTAssertTrue(app.staticTexts["75 min"].waitForExistence(timeout: 5))
+
+        app.buttons["Edit estimate"].tap()
+        let slider = app.sliders.firstMatch
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        slider.adjust(toNormalizedSliderPosition: 0.5)
+        let adjusted = minutes.value as? String
+        XCTAssertNotEqual(adjusted, "75")
+        app.buttons["Cancel"].tap()
         XCTAssertTrue(app.staticTexts["75 min"].waitForExistence(timeout: 5))
     }
 }

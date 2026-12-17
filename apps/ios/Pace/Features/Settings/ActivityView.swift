@@ -6,34 +6,12 @@ struct ActivityView: View {
     @State private var showingSyncInfo = false
     let lastSync: Date?
     let today: Date
-    let source: PaceTab
-    let onBack: () -> Void
 
     private var palette: TodayPalette { TodayPalette(scheme: scheme) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                HStack {
-                    Button(action: onBack) {
-                        Label(source.rawValue, systemImage: "chevron.left")
-                            .frame(minHeight: 44)
-                    }
-                    .accessibilityLabel("Back to \(source.rawValue)")
-                    Spacer()
-                    Button {
-                        showingSyncInfo = true
-                    } label: {
-                        Image(systemName: "arrow.trianglehead.clockwise")
-                            .frame(width: 44, height: 44)
-                            .background(palette.card, in: Circle())
-                            .overlay { Circle().strokeBorder(palette.border) }
-                    }
-                    .accessibilityLabel("Sync all sources now")
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(palette.accent)
-
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Activity").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                     Text("Canvas syncs, plan updates, and Outlook writes")
@@ -77,7 +55,12 @@ struct ActivityView: View {
             .frame(maxWidth: .infinity)
         }
         .background(palette.background)
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Sync all sources now", systemImage: "arrow.clockwise") { showingSyncInfo = true }
+            }
+        }
         .alert("Sync unavailable", isPresented: $showingSyncInfo) {
             Button("OK", role: .cancel) {}
         } message: {

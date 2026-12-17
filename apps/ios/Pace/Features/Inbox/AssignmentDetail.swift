@@ -8,10 +8,8 @@ struct AssignmentEdits: Codable {
 
 struct AssignmentDetail: View {
     let assignment: InboxAssignment
-    let sourceTab: PaceTab
     let sessions: [StudyTask]
     @Binding var edits: AssignmentEdits
-    let onBack: () -> Void
     let onSessionFocus: (() -> Void)?
     let onToggleCompletion: (() -> Void)?
     let onReviewPlan: () -> Void
@@ -100,20 +98,9 @@ struct AssignmentDetail: View {
         }
         .background(palette.background)
         .safeAreaInset(edge: .bottom, spacing: 0) { actions }
-        .toolbar(.hidden, for: .navigationBar)
-        .sheet(item: $editor, content: editorSheet)
-        .sheet(item: $focusedStep) { FocusView(step: $0) }
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Button(action: onBack) {
-                    Label(sourceTab.rawValue, systemImage: "chevron.left")
-                        .frame(minHeight: 44)
-                }
-                .accessibilityIdentifier("assignmentBack")
-                Spacer()
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     if let instructions = assignment.instructions, !instructions.isEmpty {
                         Button("Assignment instructions") { editor = .instructions }
@@ -125,11 +112,15 @@ struct AssignmentDetail: View {
                     Button("Review plan", action: onReviewPlan)
                 } label: {
                     Image(systemName: "ellipsis")
-                        .frame(width: 44, height: 44)
-                        .background(palette.card, in: Circle())
                 }.accessibilityLabel("Assignment options")
-            }.font(.subheadline.weight(.semibold)).foregroundStyle(palette.accent)
+            }
+        }
+        .sheet(item: $editor, content: editorSheet)
+        .sheet(item: $focusedStep) { FocusView(step: $0) }
+    }
 
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
             Text(assignment.course).font(.subheadline.weight(.semibold)).foregroundStyle(palette.accent)
             Text(assignment.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("assignmentTitle")
@@ -149,10 +140,7 @@ struct AssignmentDetail: View {
                     if let canvasURL {
                         Link(destination: canvasURL) {
                             Label("Open in Canvas", systemImage: "arrow.up.right.square")
-                                .padding(.horizontal, 12)
-                                .frame(minHeight: 44)
-                                .background(palette.card, in: Capsule())
-                        }.foregroundStyle(palette.accent)
+                        }.paceButton()
                     }
                     if !dynamicType.isAccessibilitySize && canvasURL != nil { Spacer() }
                     if let status = assignment.canvasSubmissionStatus {
@@ -185,7 +173,7 @@ struct AssignmentDetail: View {
                     if !estimateExplanation.isEmpty {
                         Button("Why this estimate?") { editor = .explanation }
                     }
-                }.font(.subheadline.weight(.semibold)).foregroundStyle(palette.accent)
+                }.font(.subheadline.weight(.semibold)).paceButton()
             }.padding(16)
         }
     }
@@ -210,7 +198,7 @@ struct AssignmentDetail: View {
                 Button("Edit steps") {
                     stepDraft = steps
                     editor = .steps
-                }.font(.subheadline.weight(.semibold)).foregroundStyle(palette.accent)
+                }.font(.subheadline.weight(.semibold)).paceButton()
             }.padding(.horizontal, 4)
             VStack(alignment: .leading, spacing: 0) {
                 if steps.isEmpty {
@@ -241,7 +229,7 @@ struct AssignmentDetail: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(palette.card, in: RoundedRectangle(cornerRadius: 24))
+            .paceCard()
         }
     }
 
@@ -274,26 +262,16 @@ struct AssignmentDetail: View {
                     else { onSessionFocus?() }
                 } label: {
                     Label(nextStep == nil ? "Start focus" : "Start next step", systemImage: "play.fill")
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .padding(.horizontal, 12)
-                        .foregroundStyle(palette.onAccent)
-                        .background(palette.accent, in: Capsule())
-                }
+                        .frame(maxWidth: .infinity)
+                }.paceButton(prominent: true)
             }
-            Button(action: onReviewPlan) {
-                Text("Review plan").padding(.horizontal, 14).frame(minHeight: 44)
-                    .foregroundStyle(palette.accent)
-                    .background(palette.card, in: Capsule())
-                    .overlay { Capsule().strokeBorder(palette.border) }
-            }
+            Button("Review plan", action: onReviewPlan).paceButton()
         }
-        .font(.subheadline.weight(.semibold))
-        .buttonStyle(.plain)
+        .controlSize(.large)
         .frame(maxWidth: 620)
         .padding(.horizontal, 20)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
-        .background(palette.background)
     }
 
     private func isComplete(_ step: InboxAssignment.Step) -> Bool {
@@ -312,7 +290,7 @@ struct AssignmentDetail: View {
             heading(title).padding(.horizontal, 4)
             content()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.card, in: RoundedRectangle(cornerRadius: 24))
+                .paceCard()
         }
     }
 
@@ -322,7 +300,19 @@ struct AssignmentDetail: View {
                 switch selection {
                 case .estimate:
                     Form {
-                        TextField("Minutes", text: $estimateInput).keyboardType(.numberPad)
+                        Section("Estimated minutes") {
+                            TextField("Minutes", text: $estimateInput).keyboardType(.numberPad)
+                            Slider(value: Binding(
+                                get: { min(240, max(1, Double(estimateInput) ?? 1)) },
+                                set: { estimateInput = String(Int($0.rounded())) }
+                            ), in: 1...240, step: 1) {
+                                Text("Estimated minutes")
+                            } minimumValueLabel: {
+                                Text("1")
+                            } maximumValueLabel: {
+                                Text("240")
+                            }
+                        }
                         if edits.estimateMinutes != nil {
                             Button("Restore original estimate") {
                                 edits.estimateMinutes = nil

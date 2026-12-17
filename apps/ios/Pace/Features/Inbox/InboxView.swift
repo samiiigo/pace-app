@@ -72,12 +72,9 @@ struct InboxView: View {
             Button { showingAdd = true } label: {
                 Label("Add", systemImage: "plus")
                     .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 44)
-                    .foregroundStyle(palette.onAccent)
-                    .background(palette.accent, in: Capsule())
             }
-            .buttonStyle(.plain)
+            .controlSize(.large)
+            .paceButton(prominent: true)
             .accessibilityLabel("Add assignment")
         }
     }
@@ -106,33 +103,15 @@ struct InboxView: View {
             .padding(.leading, 16)
             .padding(.trailing, search.isEmpty ? 16 : 0)
             .frame(minHeight: 44)
-            .background(palette.card, in: Capsule())
-            .overlay { Capsule().strokeBorder(palette.border).allowsHitTesting(false) }
+            .paceCard()
 
-            ScrollView(.horizontal) {
-                HStack(spacing: 4) {
-                    ForEach(Filter.allCases, id: \.self) { item in
-                        let isSelected = item == filter
-                        Button { filter = item } label: {
-                            Text(item == .all ? "All (\(activeCount))" : item.rawValue)
-                                .font(.caption.weight(.medium))
-                                .fixedSize()
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 8)
-                                .frame(minHeight: 36)
-                                .foregroundStyle(isSelected ? palette.onAccent : palette.secondary)
-                                .background(isSelected ? palette.accent : palette.card, in: Capsule())
-                                .overlay { Capsule().strokeBorder(isSelected ? .clear : palette.border) }
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    }
+            Picker("Assignment filters", selection: $filter) {
+                ForEach(Filter.allCases, id: \.self) { item in
+                    Text(item == .all ? "All (\(activeCount))" : item.rawValue).tag(item)
                 }
             }
-            .scrollIndicators(.hidden)
-            .accessibilityLabel("Assignment filters")
+            .pickerStyle(.menu)
+            .paceButton()
         }
     }
 
@@ -173,8 +152,7 @@ struct InboxView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .background(palette.card, in: RoundedRectangle(cornerRadius: 24))
-                .clipShape(RoundedRectangle(cornerRadius: 24))
+                .paceCard()
             }
         }
     }
@@ -259,13 +237,13 @@ struct InboxView: View {
                     search = ""
                     filter = .all
                 }
-                .foregroundStyle(palette.accent)
+                .paceButton()
             }
         }
         .font(.subheadline)
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.card, in: RoundedRectangle(cornerRadius: 24))
+        .paceCard()
     }
 
     private func matches(_ assignment: InboxAssignment) -> Bool {

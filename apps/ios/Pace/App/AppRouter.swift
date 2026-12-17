@@ -18,7 +18,6 @@ enum PaceTab: String, CaseIterable {
 }
 
 struct AppRouter: View {
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.calendar) private var calendar
     @Environment(\.scenePhase) private var scenePhase
     @Binding var plan: StudyPlan
@@ -33,8 +32,6 @@ struct AppRouter: View {
     @State private var focusedTask: StudyTask?
     @State private var day = Date.now
 
-    private var usesCustomHeader: Bool { tab != .week }
-    private var palette: TodayPalette { TodayPalette(scheme: scheme) }
     private var tasks: [StudyTask] { plan.sessions.sorted { $0.startsAt < $1.startsAt } }
     private var nextToday: StudyTask? {
         tasks.first { calendar.isDate($0.startsAt, inSameDayAs: today) && !plan.completed.contains($0.id) }
@@ -56,35 +53,35 @@ struct AppRouter: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    tabContent
+            TabView(selection: $tab) {
+                ForEach(PaceTab.allCases, id: \.self) { item in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 24) {
+                            tabContent(item)
+                        }
+                        .padding(20)
+                        .frame(maxWidth: 620)
+                        .frame(maxWidth: .infinity)
+                    }
+                    .background(Color(uiColor: .systemGroupedBackground))
+                    .tabItem { Label(item.rawValue, systemImage: item.icon) }
+                    .tag(item)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, usesCustomHeader ? 24 : 12)
-                .padding(.bottom, 24)
-                .frame(maxWidth: 620)
-                .frame(maxWidth: .infinity)
             }
-            .id(tab)
-            .background(usesCustomHeader ? palette.background : Color(uiColor: .systemGroupedBackground))
-            .toolbar(usesCustomHeader ? .hidden : .visible, for: .navigationBar)
+            .onChange(of: tab) { _, selection in
+                if selection == .today { day = today }
+            }
             .navigationTitle(tab.rawValue)
+            .toolbar(tab == .week ? .visible : .hidden, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { tab = .settings } label: {
-                        Image(systemName: "gearshape").font(.system(size: 22))
-                            .frame(width: 44, height: 44)
-                    }.accessibilityLabel("Settings")
+                if tab == .week {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Settings", systemImage: "gearshape") { tab = .settings }
+                    }
                 }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                tabBar
             }
             .navigationDestination(isPresented: $showingActivity) {
-                ActivityView(lastSync: plan.lastSync, today: today, source: tab) {
-                    showingActivity = false
-                }
+                ActivityView(lastSync: plan.lastSync, today: today)
             }
             .navigationDestination(item: $assignmentRoute, destination: assignmentDetail)
         }
@@ -100,8 +97,8 @@ struct AppRouter: View {
     }
 
     @ViewBuilder
-    private var tabContent: some View {
-        switch tab {
+    private func tabContent(_ item: PaceTab) -> some View {
+        switch item {
         case .today:
             TodayView(
                 plan: plan, today: today, focus: $todayFocus,
@@ -126,9 +123,8 @@ struct AppRouter: View {
                 manual: Binding(get: { manual }, set: { manual = $0 })
             )
         case .week:
-            WeekStrip(day: $day, tasks: tasks)
-            Text(day, format: .dateTime.weekday(.wide).month(.wide).day()).font(.title2.bold())
-            TaskGroup(tasks: tasks.filter { calendar.isDate($0.startsAt, inSameDayAs: day) }, completed: $plan.completed, onSelect: openAssignment)
+            WeekView(day: $day, plan: $plan, manual: Binding(get: { manual }, set: { manual = $0 }),
+                     onSelect: openAssignment, onAssignment: { assignmentRoute = AssignmentRoute(id: $0) })
         case .settings:
             SettingsView(
                 appearance: $appearance, plan: plan, manualAssignments: manual,
@@ -151,13 +147,11 @@ struct AppRouter: View {
             let isManual = manual.contains { $0.id == route.id }
             AssignmentDetail(
                 assignment: assignment,
-                sourceTab: tab,
                 sessions: sessions,
                 edits: Binding(
                     get: { assignmentEdits[route.id] ?? AssignmentEdits() },
                     set: { assignmentEdits[route.id] = $0 }
                 ),
-                onBack: { assignmentRoute = nil },
                 onSessionFocus: focusSession.map { session in { startSession(session) } },
                 onToggleCompletion: isManual ? { toggleManualCompletion(route.id) } : nil,
                 onReviewPlan: {
@@ -186,48 +180,5 @@ struct AppRouter: View {
         assignments[index].isCompleted.toggle()
         manual = assignments
         assignmentRoute = nil
-    }
-
-    private var tabBar: some View {
-        Group {
-            if #available(iOS 26.0, *) {
-                tabBarButtons
-                    .glassEffect(.regular, in: Capsule())
-            } else {
-                tabBarButtons
-                    .background(palette.card, in: Capsule())
-                    .overlay { Capsule().strokeBorder(palette.border) }
-                    .shadow(color: .black.opacity(0.10), radius: 5, y: 3)
-            }
-        }
-        .frame(maxWidth: 580)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 8)
-    }
-
-    private var tabBarButtons: some View {
-        HStack(spacing: 4) {
-            ForEach(PaceTab.allCases, id: \.self) { item in
-                Button {
-                    tab = item
-                    if item == .today { day = today }
-                } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: item.icon)
-                            .font(.system(size: 18, weight: .medium))
-                            .accessibilityHidden(true)
-                        Text(item.rawValue).font(.caption.weight(.medium))
-                    }
-                    .foregroundStyle(tab == item ? palette.accent : palette.secondary)
-                    .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(tab == item ? palette.selection : Color.clear, in: Capsule())
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(tab == item ? .isSelected : [])
-            }
-        }
-        .padding(4)
     }
 }

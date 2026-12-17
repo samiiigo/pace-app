@@ -12,6 +12,7 @@
 		38966096480EDBFF3FF4B056 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BDD72BFE63183A73367C4752 /* Foundation.framework */; };
 		7BDCE44B3C1C877F67ADE16B /* AppRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C4FA6E0FC07E4593D58C5F /* AppRouter.swift */; };
 		8B966E0733FA8095D0BA5647 /* TodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2920ECA913445A680A269B58 /* TodayView.swift */; };
+		AB966E0733FA8095D0BA5647 /* WeekView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A920ECA913445A680A269B58 /* WeekView.swift */; };
 		C8B55A52164F18F0391CA6EB /* PaceUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 700DDCAC9432BDD31B28B150 /* PaceUITests.swift */; };
 		05BAA1B21C97368F500817C3 /* InboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05BAA1B21C97368F500817C0 /* InboxView.swift */; };
 		05BAA1B21C97368F500817C4 /* InboxAssignment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05BAA1B21C97368F500817C1 /* InboxAssignment.swift */; };
@@ -32,6 +33,7 @@
 
 /* Begin PBXFileReference section */
 		2920ECA913445A680A269B58 /* TodayView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TodayView.swift; sourceTree = "<group>"; };
+		A920ECA913445A680A269B58 /* WeekView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WeekView.swift; sourceTree = "<group>"; };
 		700DDCAC9432BDD31B28B150 /* PaceUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PaceUITests.swift; sourceTree = "<group>"; };
 		85FCB142D721AEE08BB8CF5F /* PaceApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PaceApp.swift; sourceTree = "<group>"; };
 		A8C4FA6E0FC07E4593D58C5F /* AppRouter.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppRouter.swift; sourceTree = "<group>"; };
@@ -103,6 +105,7 @@
 			isa = PBXGroup;
 			children = (
 				05BAA1B21C97368F500817C2 /* Inbox */,
+				A920ECA913445A680A269B58 /* WeekView.swift */,
 				37DD40687EC9F2975BE8C086 /* Today */,
 				DB6E047D37A34B588A100005 /* Settings */,
 			);
@@ -263,6 +266,7 @@
 				7BDCE44B3C1C877F67ADE16B /* AppRouter.swift in Sources */,
 				03C2E015EE08387ED5DCA6DF /* PaceApp.swift in Sources */,
 				8B966E0733FA8095D0BA5647 /* TodayView.swift in Sources */,
+				AB966E0733FA8095D0BA5647 /* WeekView.swift in Sources */,
 				DB6E047D37A34B588A100004 /* ActivityView.swift in Sources */,
 				DB6E047D37A34B588A100003 /* SettingsView.swift in Sources */,
 				42CAF79B66D744B39BED22F0 /* AssignmentDetail.swift in Sources */,
