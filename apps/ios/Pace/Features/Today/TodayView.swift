@@ -3,12 +3,12 @@ import SwiftUI
 struct StudyTask: Identifiable, Codable {
     let id: String
     let assignmentID: String
-    let title: String
-    let course: String
-    let assignment: String
-    let minutes: Int
-    let startsAt: Date
-    let dueAt: Date?
+    var title: String
+    var course: String
+    var assignment: String
+    var minutes: Int
+    var startsAt: Date
+    var dueAt: Date?
     let steps: [String]
     let paceAdjustmentPercent: Int?
     var isPinned: Bool? = nil
@@ -31,25 +31,62 @@ struct StudyTask: Identifiable, Codable {
         }
     }
 
-    var time: String {
+    func time(in calendar: Calendar) -> String {
         let end = startsAt.addingTimeInterval(Double(max(0, minutes)) * 60)
-        return Date.IntervalFormatStyle(date: .omitted, time: .shortened).format(startsAt..<end)
+        return Date.IntervalFormatStyle(date: .omitted, time: .shortened, timeZone: calendar.timeZone).format(startsAt..<end)
     }
 }
 
-struct ScheduleConflict: Decodable {
+struct ScheduleConflict: Codable {
     let shortageMinutes: Int
     let reason: String
     let suggestedSession: StudyTask
 }
 
-struct BusyEvent: Identifiable {
+struct BusyEvent: Identifiable, Codable {
     let id: String
     let title: String
     let interval: DateInterval
 }
 
-struct StudyPlan {
+struct DailyHours: Codable {
+    var start: Int
+    var end: Int
+
+    func contains(_ hour: Int) -> Bool {
+        if start == end { return true }
+        if start < end { return (start..<end).contains(hour) }
+        return hour >= start || hour < end
+    }
+}
+
+struct PlanningPreferences: Codable {
+    var timeZoneID: String?
+    var studyHours: DailyHours?
+    var quietHours: DailyHours?
+    var breakMinutes: Int?
+
+    var sessionMinutes = 30
+    var dailyLimit = 180
+    var bufferMinutes = 120
+
+    var timeZone: TimeZone { timeZoneID.flatMap(TimeZone.init(identifier:)) ?? .autoupdatingCurrent }
+    var calendar: Calendar {
+        var calendar = Calendar.autoupdatingCurrent
+        calendar.timeZone = timeZone
+        return calendar
+    }
+}
+
+struct StudyPlan: Codable {
+    var studyReminders: Bool?
+    var activeFocus: ActiveFocus?
+    var setupComplete: Bool?
+    var profile: LocalProfile?
+
+    var preferences: PlanningPreferences?
+    var recordedEffort: [FocusEffort] = []
+    var assignmentEdits: [String: AssignmentEdits] = [:]
     var busyEvents: [BusyEvent] = []
     var assignments: [InboxAssignment] = []
     var sessions: [StudyTask] = []
@@ -111,6 +148,8 @@ struct TodayView: View {
     let activeFocus: ActiveFocus?
     let onFocus: (StudyTask) -> Void
     let onSelect: (StudyTask) -> Void
+    let onInbox: () -> Void
+    let onToggleSession: (StudyTask.ID) -> Void
     let onWeek: () -> Void
     let onActivity: () -> Void
     let onBookBuffer: (StudyTask) -> Void
@@ -125,7 +164,7 @@ struct TodayView: View {
     @ScaledMetric(relativeTo: .caption) private var captionSize = 12.0
 
     private var palette: TodayPalette { TodayPalette(scheme: scheme) }
-    private var tasks: [StudyTask] { plan.sessions.sorted { $0.startsAt < $1.startsAt } }
+    private var tasks: [StudyTask] { plan.activeSessions.sorted { $0.startsAt < $1.startsAt } }
     private var todaysTasks: [StudyTask] { tasks.filter { calendar.isDate($0.startsAt, inSameDayAs: today) } }
     private var next: StudyTask? { todaysTasks.first { !plan.completed.contains($0.id) } }
     private var upcoming: [StudyTask] {
@@ -144,6 +183,7 @@ struct TodayView: View {
             } else {
                 emptyToday
             }
+            if !todaysTasks.isEmpty { agenda }
             if let conflict = plan.conflict {
                 scheduleCheck(conflict)
             }
@@ -154,6 +194,44 @@ struct TodayView: View {
         .buttonStyle(.plain)
     }
 
+    private var agenda: some View {
+        let planned = todaysTasks.reduce(0) { $0 + $1.minutes }
+        let finished = todaysTasks.filter { plan.completed.contains($0.id) }.reduce(0) { $0 + $1.minutes }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                sectionLabel("Today’s sessions")
+                Spacer()
+                Button("View week", action: onWeek).paceButton()
+            }
+            ProgressView(value: Double(finished), total: Double(max(1, planned))) {
+                Text("\(finished) of \(planned) planned minutes complete")
+                    .font(.footnote).foregroundStyle(palette.secondary)
+            }
+            ForEach(todaysTasks) { task in
+                let complete = plan.completed.contains(task.id)
+                HStack(spacing: 8) {
+                    Button { onToggleSession(task.id) } label: {
+                        Image(systemName: complete ? "checkmark.circle.fill" : "circle")
+                            .font(.title3).foregroundStyle(palette.accent)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(complete ? "Reopen \(task.title)" : "Complete \(task.title)")
+                    Button { onSelect(task) } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(task.title).font(.subheadline.weight(.semibold))
+                            Text("\(task.time(in: calendar)) · \(task.course) · \(task.minutes) min")
+                                .font(.footnote).foregroundStyle(palette.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .paceCard()
+    }
+
     private var emptyToday: some View {
         let finished = !todaysTasks.isEmpty
         return VStack(alignment: .leading, spacing: 8) {
@@ -162,10 +240,11 @@ struct TodayView: View {
                 .foregroundStyle(palette.accent)
                 .font(.system(size: titleSize, weight: .semibold))
             if !finished {
-                Text("Scheduled study sessions will appear here.")
+                Text("Open an assignment in Inbox to schedule study time.")
                     .font(.system(size: bodySize))
                     .foregroundStyle(palette.secondary)
             }
+            Button("Open Inbox", action: onInbox).paceButton(prominent: true)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -188,7 +267,7 @@ struct TodayView: View {
                 Spacer(minLength: 0)
                 headerButton("View activity and sync log", icon: "clock.arrow.circlepath", action: onActivity)
             }
-            let date = today.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+            let date = today.formatted(.dateTime.weekday(.wide).month(.abbreviated).day().inTimeZone(calendar.timeZone))
             let minutes = todaysTasks.reduce(0) { $0 + $1.minutes }
             Text(todaysTasks.isEmpty ? date : "\(date) · \(minutes) min planned")
                 .font(.system(size: labelSize, weight: .semibold))
@@ -241,7 +320,7 @@ struct TodayView: View {
             HStack {
                 sectionLabel("Up next")
                 Spacer()
-                Text(task.time).font(.system(size: labelSize, design: .monospaced))
+                Text(task.time(in: calendar)).font(.system(size: labelSize, design: .monospaced))
                     .foregroundStyle(palette.secondary)
             }
             .padding(.horizontal, 4)
@@ -249,10 +328,10 @@ struct TodayView: View {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
-                        Text("\(task.course) · \(task.assignment)").fontWeight(.semibold)
+                        Text(task.assignment == task.title ? task.course : "\(task.course) · \(task.assignment)").fontWeight(.semibold)
                             .foregroundStyle(palette.accent)
                         if let due = task.dueAt {
-                            Text("Due \(due.formatted(.dateTime.weekday(.abbreviated).hour().minute()))")
+                            Text("Due \(due.formatted(.dateTime.weekday(.abbreviated).hour().minute().inTimeZone(calendar.timeZone)))")
                                 .foregroundStyle(palette.secondary)
                         }
                     }.font(.system(size: captionSize))
@@ -320,7 +399,7 @@ struct TodayView: View {
     private func stepsButton(_ task: StudyTask) -> some View {
         Button { onSelect(task) } label: {
             HStack(spacing: 6) {
-                Text("View steps")
+                Text("View details")
                 Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
                     .accessibilityHidden(true)
             }
@@ -409,7 +488,7 @@ struct TodayView: View {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(task.title).font(.system(size: titleSize, weight: .semibold))
-                    Text("\(task.startsAt.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())) \(task.time) · \(task.minutes) min · \(task.course)")
+                    Text("\(task.startsAt.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().inTimeZone(calendar.timeZone))) \(task.time(in: calendar)) · \(task.minutes) min · \(task.course)")
                         .font(.system(size: captionSize)).monospacedDigit()
                         .foregroundStyle(palette.secondary)
                 }
@@ -439,5 +518,13 @@ struct TodayView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(background, in: Capsule())
+    }
+}
+
+extension Date.FormatStyle {
+    func inTimeZone(_ zone: TimeZone) -> Self {
+        var style = self
+        style.timeZone = zone
+        return style
     }
 }

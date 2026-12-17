@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct FocusTarget {
+struct FocusTarget: Codable {
     let assignmentID: InboxAssignment.ID
     let title: String
     let course: String
@@ -10,6 +10,14 @@ struct FocusTarget {
     var stepID: InboxAssignment.Step.ID?
 
     var plannedSeconds: Int? { plannedMinutes.map { min($0, Int.max / 60) * 60 } }
+
+    init(assignment item: InboxAssignment, minutes: Int?) {
+        assignmentID = item.id
+        title = item.title
+        course = item.course
+        assignment = item.title
+        plannedMinutes = minutes.flatMap { $0 > 0 ? $0 : nil }
+    }
 
     init(task: StudyTask) {
         assignmentID = task.assignmentID
@@ -30,32 +38,35 @@ struct FocusTarget {
     }
 }
 
-struct ActiveFocus {
+struct ActiveFocus: Codable {
     let target: FocusTarget
-    private var accumulated: Duration = .zero
-    private var resumedAt: ContinuousClock.Instant?
+    private var accumulated: TimeInterval = 0
+    private var resumedAt: Date?
 
-    init(target: FocusTarget, now: ContinuousClock.Instant = .now) {
+    init(target: FocusTarget, now: Date = .now) {
         self.target = target
         resumedAt = now
     }
 
     var isRunning: Bool { resumedAt != nil }
 
-    func elapsedSeconds(at now: ContinuousClock.Instant = .now) -> Int {
-        let duration = resumedAt.map { $0.duration(to: now) } ?? .zero
-        return max(0, Int(clamping: (accumulated + duration).components.seconds))
+    func elapsedSeconds(at now: Date = .now) -> Int {
+        let elapsed = accumulated + runningDuration(at: now)
+        return elapsed >= Double(Int.max) ? Int.max : Int(elapsed)
     }
 
-    mutating func pause(at now: ContinuousClock.Instant = .now) {
-        guard let resumedAt else { return }
-        accumulated += resumedAt.duration(to: now)
-        self.resumedAt = nil
+    mutating func pause(at now: Date = .now) {
+        accumulated += runningDuration(at: now)
+        resumedAt = nil
     }
 
-    mutating func toggle(at now: ContinuousClock.Instant = .now) {
+    mutating func toggle(at now: Date = .now) {
         if isRunning { pause(at: now) }
         else { resumedAt = now }
+    }
+
+    private func runningDuration(at now: Date) -> TimeInterval {
+        resumedAt.map { max(0, now.timeIntervalSince($0)) } ?? 0
     }
 }
 

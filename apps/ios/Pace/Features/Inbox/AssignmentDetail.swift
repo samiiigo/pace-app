@@ -8,16 +8,20 @@ struct AssignmentEdits: Codable {
 
 struct AssignmentDetail: View {
     let assignment: InboxAssignment
+    @Binding var plan: StudyPlan
     let sessions: [StudyTask]
     @Binding var edits: AssignmentEdits
     let onStepFocus: (InboxAssignment.Step) -> Void
-    let onSessionFocus: (() -> Void)?
+    let onSessionFocus: () -> Void
     let onResumeFocus: (() -> Void)?
     let onToggleCompletion: (() -> Void)?
     let onReviewPlan: () -> Void
 
+    @Environment(\.calendar) private var calendar
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var dynamicType
+    @State private var editingAssignment = false
+    @State private var sessionDraft: StudyTask?
     @State private var editor: Editor?
     @State private var estimateInput = ""
     @State private var stepDraft: [InboxAssignment.Step] = []
@@ -91,6 +95,17 @@ struct AssignmentDetail: View {
                         }.padding(16)
                     }
                 }
+                if !assignment.isCompleted {
+                    Button("Schedule session", systemImage: "calendar.badge.plus") {
+                        sessionDraft = StudyTask(
+                            id: "local-" + UUID().uuidString, assignmentID: assignment.id,
+                            title: assignment.title, course: assignment.course, assignment: assignment.title,
+                            minutes: min(480, max(1, edits.estimateMinutes ?? assignment.estimatedTotal ?? (plan.preferences ?? PlanningPreferences()).sessionMinutes)),
+                            startsAt: Date.now.addingTimeInterval(300), dueAt: assignment.dueAt,
+                            steps: steps.map(\.title), paceAdjustmentPercent: nil, publicationStatus: nil
+                        )
+                    }.controlSize(.large).paceButton(prominent: sessions.isEmpty)
+                }
                 if !sessions.isEmpty { scheduledSessions }
             }
             .padding(20)
@@ -103,6 +118,9 @@ struct AssignmentDetail: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    if assignment.canvasURL == nil && onToggleCompletion != nil {
+                        Button("Edit assignment") { editingAssignment = true }
+                    }
                     if let instructions = assignment.instructions, !instructions.isEmpty {
                         Button("Assignment instructions") { editor = .instructions }
                     }
@@ -116,6 +134,14 @@ struct AssignmentDetail: View {
                 }.accessibilityLabel("Assignment options")
             }
         }
+        .sheet(isPresented: $editingAssignment) {
+            AddInboxAssignment(original: assignment) { item in
+                plan.upsert(item)
+            }
+        }
+        .sheet(item: $sessionDraft) { draft in
+            SessionEditor(plan: $plan, draft: draft)
+        }
         .sheet(item: $editor, content: editorSheet)
     }
 
@@ -125,7 +151,7 @@ struct AssignmentDetail: View {
             Text(assignment.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("assignmentTitle")
             if let due = assignment.dueAt {
-                Text("Due \(due.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute()))")
+                Text("Due \(due.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute().inTimeZone(calendar.timeZone)))")
                     .monospacedDigit().foregroundStyle(palette.secondary)
             } else {
                 Text("No due date").foregroundStyle(palette.secondary)
@@ -238,9 +264,12 @@ struct AssignmentDetail: View {
             VStack(spacing: 0) {
                 ForEach(sessions) { session in
                     HStack {
-                        Text("\(session.startsAt.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())) \(session.time)")
+                        Text("\(session.startsAt.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().inTimeZone(calendar.timeZone))) \(session.time(in: calendar))")
                             .monospacedDigit()
                         Spacer()
+                        if session.id.hasPrefix("local-") && !assignment.isCompleted {
+                            Button("Edit") { sessionDraft = session }.paceButton()
+                        }
                         if let status = session.publicationStatus {
                             Text(status == .published ? "Published" : "Proposed")
                                 .font(.caption.weight(.medium))
@@ -260,10 +289,10 @@ struct AssignmentDetail: View {
                 Button(action: onResumeFocus) {
                     Label("Return to Focus", systemImage: "timer").frame(maxWidth: .infinity)
                 }.paceButton(prominent: true)
-            } else if nextStep != nil || steps.isEmpty && onSessionFocus != nil {
+            } else if !assignment.isCompleted {
                 Button {
                     if let nextStep { onStepFocus(nextStep) }
-                    else { onSessionFocus?() }
+                    else { onSessionFocus() }
                 } label: {
                     Label(nextStep == nil ? "Start focus" : "Start next step", systemImage: "play.fill")
                         .frame(maxWidth: .infinity)
@@ -360,6 +389,118 @@ struct AssignmentDetail: View {
                     }
                 }
             }
+        }
+    }
+}
+
+private struct SessionEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding var plan: StudyPlan
+    @State var draft: StudyTask
+    @State private var removing = false
+
+    private var existing: Bool { plan.sessions.contains { $0.id == draft.id } }
+    private var end: Date { draft.startsAt.addingTimeInterval(Double(draft.minutes) * 60) }
+    private var preferences: PlanningPreferences { plan.preferences ?? PlanningPreferences() }
+    private var dailyMinutes: Int {
+        plan.activeSessions.filter {
+            $0.id != draft.id && preferences.calendar.isDate($0.startsAt, inSameDayAs: draft.startsAt)
+        }.reduce(draft.minutes) { $0 + $1.minutes }
+    }
+
+    private var occupiedHours: Set<Int> {
+        let calendar = preferences.calendar
+        var hours = Set<Int>()
+        var cursor = draft.startsAt
+        while cursor < end {
+            hours.insert(calendar.component(.hour, from: cursor))
+            guard let boundary = calendar.dateInterval(of: .hour, for: cursor)?.end,
+                  boundary > cursor else { break }
+            cursor = boundary
+        }
+        return hours
+    }
+
+    private var needsBreak: Bool {
+        let gap = Double(preferences.breakMinutes ?? 0) * 60
+        guard gap > 0 else { return false }
+        return plan.activeSessions.contains {
+            $0.id != draft.id && $0.startsAt < end.addingTimeInterval(gap) &&
+                $0.startsAt.addingTimeInterval(Double($0.minutes) * 60 + gap) > draft.startsAt
+        }
+    }
+
+    private var overlaps: Bool {
+        plan.activeSessions.contains {
+            $0.id != draft.id && $0.startsAt < end &&
+            $0.startsAt.addingTimeInterval(Double($0.minutes) * 60) > draft.startsAt
+        } || plan.busyEvents.contains { $0.interval.start < end && $0.interval.end > draft.startsAt }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(draft.title) {
+                    DatePicker("Starts", selection: $draft.startsAt)
+                    Stepper("\(draft.minutes) min", value: $draft.minutes, in: 1...480, step: 5)
+                    Toggle("Pin time", isOn: Binding(get: { draft.isPinned == true }, set: { draft.isPinned = $0 }))
+                    Text("Ends \(end.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, timeZone: preferences.timeZone))). Saved in Pace only.").font(.footnote)
+                    if let due = draft.dueAt, end > due {
+                        Label("Ends after the deadline", systemImage: "exclamationmark.triangle")
+                    }
+                    else if let due = draft.dueAt, due.timeIntervalSince(end) < Double(preferences.bufferMinutes * 60) {
+                        Label("Ends inside your deadline buffer", systemImage: "clock")
+                    }
+                    if dailyMinutes > preferences.dailyLimit {
+                        Label("\(dailyMinutes) min planned exceeds your daily limit of \(preferences.dailyLimit) min.",
+                              systemImage: "exclamationmark.triangle")
+                    }
+                    if let hours = preferences.studyHours, occupiedHours.contains(where: { !hours.contains($0) }) {
+                        Label("Falls outside your study hours", systemImage: "sun.max")
+                    }
+                    if let hours = preferences.quietHours, occupiedHours.contains(where: hours.contains) {
+                        Label("Falls during your quiet hours", systemImage: "moon")
+                    }
+                    if needsBreak && !overlaps {
+                        Label("Leaves less than your preferred break between sessions", systemImage: "cup.and.saucer")
+                    }
+                    if overlaps {
+                        Label("Choose a time outside other sessions and busy events.", systemImage: "calendar")
+                    }
+                }
+                if existing {
+                    Button("Remove session", role: .destructive) { removing = true }
+                        .confirmationDialog("Remove this session?", isPresented: $removing) {
+                            Button("Remove", role: .destructive) { commit(remove: true) }
+                        }
+                }
+            }
+            .navigationTitle(existing ? "Edit session" : "Schedule session")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { commit(remove: false) }.disabled(overlaps)
+                }
+            }
+        }
+    }
+
+    private func commit(remove: Bool) {
+        var updated = plan
+        updated.sessions.removeAll { $0.id == draft.id }
+        if remove { updated.completed.remove(draft.id) }
+        else { updated.sessions.append(draft) }
+        if let index = updated.assignments.firstIndex(where: { $0.id == draft.assignmentID }) {
+            updated.assignments[index].scheduleStatus = updated.sessions.contains {
+                $0.assignmentID == draft.assignmentID
+            } ? .scheduled : nil
+        }
+        plan = updated
+        let saved = plan.sessions.first { $0.id == draft.id }
+        if remove ? saved == nil : saved?.startsAt == draft.startsAt && saved?.minutes == draft.minutes
+            && saved?.isPinned == draft.isPinned {
+            dismiss()
         }
     }
 }

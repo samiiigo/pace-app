@@ -15,8 +15,8 @@ private struct WeekStrip: View {
                     day = date
                 } label: {
                     VStack(spacing: 5) {
-                        Text(date, format: .dateTime.weekday(.narrow)).font(.caption.weight(.medium))
-                        Text(date, format: .dateTime.day()).font(.title3.weight(.semibold))
+                        Text(date, format: .dateTime.weekday(.narrow).inTimeZone(calendar.timeZone)).font(.caption.weight(.medium))
+                        Text(date, format: .dateTime.day().inTimeZone(calendar.timeZone)).font(.title3.weight(.semibold))
                         Circle().fill(hasSessions ? (selected ? Color.white : Color.blue) : Color.clear)
                             .frame(width: 5, height: 5)
                     }
@@ -26,7 +26,7 @@ private struct WeekStrip: View {
                     .background(selected ? Color.blue : Color.clear, in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(Text(date, format: .dateTime.weekday(.wide).month(.wide).day()))
+                .accessibilityLabel(Text(date, format: .dateTime.weekday(.wide).month(.wide).day().inTimeZone(calendar.timeZone)))
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
@@ -36,6 +36,7 @@ private struct WeekStrip: View {
 }
 
 private struct TaskGroup: View {
+    @Environment(\.calendar) private var calendar
     let tasks: [StudyTask]
     let events: [BusyEvent]
     @Binding var completed: Set<StudyTask.ID>
@@ -69,8 +70,8 @@ private struct TaskGroup: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Label("Busy · Outlook Calendar", systemImage: "lock.fill").font(.caption.bold())
                         Text(event.title).font(.headline)
-                        Text(event.interval.start.formatted(date: .omitted, time: .shortened) + " – " +
-                             event.interval.end.formatted(date: .omitted, time: .shortened) + " · Read-only").font(.caption)
+                        Text(event.interval.start.formatted(Date.FormatStyle(time: .shortened, timeZone: calendar.timeZone)) + " – " +
+                             event.interval.end.formatted(Date.FormatStyle(time: .shortened, timeZone: calendar.timeZone)) + " · Read-only").font(.caption)
                     }
                     .foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                     .padding().background(.quaternary.opacity(0.4))
@@ -92,11 +93,11 @@ private struct TaskGroup: View {
                                     Label((task.publicationStatus?.rawValue ?? "Scheduled") + (task.isPinned == true ? " · Pinned" : draft ? " · Draft" : ""),
                                           systemImage: task.isPinned == true ? "pin.fill" : draft ? "sparkles" : "checkmark.circle.fill")
                                         .font(.caption.bold()).foregroundStyle(draft ? Color.indigo : Color.green)
-                                    Text(task.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                                    Text("\(task.time) · \(task.course) · \(task.minutes) min").font(.caption).foregroundStyle(.secondary)
+                                    Text(task.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color(uiColor: .label))
+                                    Text("\(task.time(in: calendar)) · \(task.course) · \(task.minutes) min").font(.caption).foregroundStyle(Color(uiColor: .secondaryLabel))
                                 }
                                 Spacer(minLength: 2)
-                                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+                                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color(uiColor: .secondaryLabel))
                             }.frame(maxWidth: .infinity, alignment: .leading)
                         }.buttonStyle(.plain)
                     }.padding(.vertical, 12).padding(.horizontal, 12)
@@ -110,14 +111,13 @@ private struct TaskGroup: View {
 struct WeekView: View {
     @Binding var day: Date
     @Binding var plan: StudyPlan
-    @Binding var manual: [InboxAssignment]
+
     let onSelect: (StudyTask) -> Void
     let onAssignment: (String) -> Void
     @Environment(\.calendar) private var systemCalendar
     @State private var singleDay = false
     @State private var reviewing = false
-    @State private var target: InboxAssignment?
-    @State private var targetDate = Date.now
+
 
     private var calendar: Calendar {
         var value = systemCalendar
@@ -128,12 +128,12 @@ struct WeekView: View {
     var body: some View {
         if let week = calendar.dateInterval(of: .weekOfYear, for: day) {
             let days = (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: week.start) }
-            let tasks = plan.sessions.filter { week.start <= $0.startsAt && $0.startsAt < week.end }
+            let tasks = plan.activeSessions.filter { week.start <= $0.startsAt && $0.startsAt < week.end }
             let events = plan.busyEvents.filter { $0.interval.start < week.end && $0.interval.end > week.start }
             VStack(alignment: .leading, spacing: 20) {
                 HStack {
-                    Text(week.start.formatted(.dateTime.month().day()) + " – " +
-                         (days.last ?? day).formatted(.dateTime.month().day())).font(.headline)
+                    Text(week.start.formatted(.dateTime.month().day().inTimeZone(calendar.timeZone)) + " – " +
+                         (days.last ?? day).formatted(.dateTime.month().day().inTimeZone(calendar.timeZone))).font(.headline)
                     Spacer()
                     Button("Today") { day = .now; singleDay = false }.paceButton()
                     arrow(-1)
@@ -177,40 +177,13 @@ struct WeekView: View {
             .confirmationDialog("Review plan", isPresented: $reviewing, presenting: plan.conflict) { conflict in
                 Button("Place session") {
                     let task = conflict.suggestedSession
-                    if !plan.sessions.contains(where: { $0.id == task.id }) {
-                        plan.sessions.append(task)
-                        if let index = plan.assignments.firstIndex(where: { $0.id == task.assignmentID }),
-                           let minutes = plan.assignments[index].unscheduledMinutes {
-                            plan.assignments[index].unscheduledMinutes = max(0, minutes - task.minutes)
-                        }
-                    }
+                    plan.placeSuggestion()
                     day = task.startsAt
-                    plan.conflict = nil
+
                 }
             } message: { conflict in
                 let task = conflict.suggestedSession
-                Text("\(task.title) · \(task.startsAt.formatted(date: .abbreviated, time: .omitted)) · \(task.time)")
-            }
-            .sheet(item: $target) { item in
-                NavigationStack {
-                    Form { DatePicker("Target date", selection: $targetDate) }
-                        .navigationTitle(item.title)
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { target = nil } }
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Save") {
-                                    if let index = manual.firstIndex(where: { $0.id == item.id }) {
-                                        manual[index].dueAt = targetDate
-                                    } else if let index = plan.assignments.firstIndex(where: { $0.id == item.id }) {
-                                        plan.assignments[index].dueAt = targetDate
-                                    }
-                                    day = targetDate
-                                    target = nil
-                                }
-                            }
-                        }
-                }.presentationDetents([.medium, .large])
+                Text("\(task.title) · \(task.startsAt.formatted(Date.FormatStyle(date: .abbreviated, timeZone: calendar.timeZone))) · \(task.time(in: calendar))")
             }
         }
     }
@@ -230,7 +203,7 @@ struct WeekView: View {
         if singleDay || !sessions.isEmpty || !busy.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text(date.formatted(.dateTime.weekday(.wide).month().day()) + (calendar.isDateInToday(date) ? " · Today" : ""))
+                    Text(date.formatted(.dateTime.weekday(.wide).month().day().inTimeZone(calendar.timeZone)) + (calendar.isDateInToday(date) ? " · Today" : ""))
                         .font(.subheadline.bold())
                     Spacer()
                     Text("\(sessions.reduce(0) { $0 + $1.minutes }) min").font(.caption).foregroundStyle(.secondary)
@@ -246,7 +219,7 @@ struct WeekView: View {
 
     @ViewBuilder private func unscheduled(_ week: DateInterval) -> some View {
         let scheduled = Set(plan.sessions.map(\.assignmentID))
-        let items = (plan.assignments + manual).filter { item in
+        let items = plan.assignments.filter { item in
             !item.isCompleted && (!scheduled.contains(item.id) || (item.unscheduledMinutes ?? 0) > 0)
                 && (item.dueAt.map { week.start <= $0 && $0 < week.end } ?? true)
         }
@@ -258,19 +231,17 @@ struct WeekView: View {
                         Button { onAssignment(item.id) } label: {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(item.title).font(.subheadline.bold())
-                                Text(item.course + " · " + (item.dueAt?.formatted(date: .abbreviated, time: .shortened) ?? "Undated"))
+                                Text(item.course + " · " + (item.dueAt?.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, timeZone: calendar.timeZone)) ?? "Undated"))
                                     .font(.caption).foregroundStyle(.secondary)
                                 if let minutes = item.unscheduledMinutes, minutes > 0 {
                                     Text("\(minutes) min short").font(.caption).foregroundStyle(.orange)
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading)
                         }.buttonStyle(.plain)
-                        if item.dueAt == nil {
-                            Button("Target") { targetDate = max(day, .now); target = item }
-                        } else if plan.conflict?.suggestedSession.assignmentID == item.id {
+                        if plan.conflict?.suggestedSession.assignmentID == item.id {
                             Button("Place") { reviewing = true }
                         } else {
-                            Button("Review") { onAssignment(item.id) }
+                            Button("Plan") { onAssignment(item.id) }
                         }
                     }.paceButton().padding()
                     if item.id != items.last?.id { Divider() }

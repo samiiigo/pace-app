@@ -21,39 +21,20 @@ struct AppRouter: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.scenePhase) private var scenePhase
     @Binding var plan: StudyPlan
+    let resetWorkspace: () -> Void
     @State private var today = Date.now
-    @State private var activeFocus: ActiveFocus?
+    private var activeFocus: ActiveFocus? { plan.activeFocus }
     @State private var showingFocus = false
     @State private var showingActivity = false
     @State private var tab: PaceTab = .today
     @AppStorage("paceAppearance") private var appearance = "System"
-    @AppStorage("paceManualAssignments") private var manualData = Data()
-    @AppStorage("paceAssignmentEdits") private var editsData = Data()
-    @AppStorage("paceFocusEffort") private var effortData = Data()
+
     @State private var assignmentRoute: AssignmentRoute?
     @State private var day = Date.now
 
     private var tasks: [StudyTask] { plan.sessions.sorted { $0.startsAt < $1.startsAt } }
     private var nextToday: StudyTask? {
-        tasks.first { calendar.isDate($0.startsAt, inSameDayAs: today) && !plan.completed.contains($0.id) }
-    }
-
-    private var manual: [InboxAssignment] {
-        get { (try? JSONDecoder().decode([InboxAssignment].self, from: manualData)) ?? [] }
-        nonmutating set {
-            if let data = try? JSONEncoder().encode(newValue) { manualData = data }
-        }
-    }
-
-    private var assignmentEdits: [InboxAssignment.ID: AssignmentEdits] {
-        get { (try? JSONDecoder().decode([InboxAssignment.ID: AssignmentEdits].self, from: editsData)) ?? [:] }
-        nonmutating set {
-            if let data = try? JSONEncoder().encode(newValue) { editsData = data }
-        }
-    }
-
-    private var recordedEffort: [FocusEffort] {
-        (try? JSONDecoder().decode([FocusEffort].self, from: effortData)) ?? []
+        plan.activeSessions.first { calendar.isDate($0.startsAt, inSameDayAs: today) && !plan.completed.contains($0.id) }
     }
 
     var body: some View {
@@ -91,12 +72,12 @@ struct AppRouter: View {
                 }
             }
             .navigationDestination(isPresented: $showingActivity) {
-                ActivityView(lastSync: plan.lastSync, today: today, recordedEffort: recordedEffort)
+                ActivityView(lastSync: plan.lastSync, today: today, recordedEffort: plan.recordedEffort)
             }
             .navigationDestination(item: $assignmentRoute, destination: assignmentDetail)
         }
         .fullScreenCover(isPresented: $showingFocus) {
-            FocusView(focus: $activeFocus, onSave: recordEffort)
+            FocusView(focus: $plan.activeFocus, onSave: recordEffort)
         }
         .preferredColorScheme(appearance == "Light" ? .light : appearance == "Dark" ? .dark : nil)
         .tint(.blue)
@@ -116,32 +97,31 @@ struct AppRouter: View {
                 plan: plan, today: today, activeFocus: activeFocus,
                 onFocus: { startFocus(FocusTarget(task: $0)) },
                 onSelect: openAssignment,
+                onInbox: { tab = .inbox },
+                onToggleSession: { id in
+                    if plan.completed.contains(id) { plan.completed.remove(id) }
+                    else { plan.completed.insert(id) }
+                },
                 onWeek: {
                     day = today
                     tab = .week
                 },
                 onActivity: { showingActivity = true },
                 onBookBuffer: { session in
-                    guard plan.conflict?.suggestedSession.id == session.id else { return }
-                    if !plan.sessions.contains(where: { $0.id == session.id }) {
-                        plan.sessions.append(session)
-                    }
-                    plan.conflict = nil
+                    if plan.conflict?.suggestedSession.id == session.id { plan.placeSuggestion() }
                 }
             )
         case .inbox:
             InboxView(
-                plan: plan, now: today, assignmentEdits: assignmentEdits,
-                onSelect: { assignmentRoute = AssignmentRoute(id: $0.id) },
-                manual: Binding(get: { manual }, set: { manual = $0 })
+                plan: $plan, now: today,
+                onSelect: { assignmentRoute = AssignmentRoute(id: $0.id) }
             )
         case .week:
-            WeekView(day: $day, plan: $plan, manual: Binding(get: { manual }, set: { manual = $0 }),
+            WeekView(day: $day, plan: $plan,
                      onSelect: openAssignment, onAssignment: { assignmentRoute = AssignmentRoute(id: $0) })
         case .settings:
             SettingsView(
-                appearance: $appearance, plan: plan, manualAssignments: manual,
-                assignmentEdits: assignmentEdits,
+                appearance: $appearance, plan: $plan, resetWorkspace: resetWorkspace,
                 onActivity: { showingActivity = true }
             )
         }
@@ -153,22 +133,29 @@ struct AppRouter: View {
 
     @ViewBuilder
     private func assignmentDetail(_ route: AssignmentRoute) -> some View {
-        if let assignment = (plan.inboxAssignments + manual).first(where: { $0.id == route.id }) {
+        if let assignment = plan.inboxAssignments.first(where: { $0.id == route.id }) {
             let sessions = tasks.filter { $0.assignmentID == route.id }
             let remaining = sessions.filter { !plan.completed.contains($0.id) }
             let focusSession = remaining.first { $0.id == route.sessionID } ?? remaining.first
-            let isManual = manual.contains { $0.id == route.id }
+            let stored = plan.assignments.contains { $0.id == route.id }
             AssignmentDetail(
-                assignment: assignment,
+                assignment: assignment, plan: $plan,
                 sessions: sessions,
                 edits: Binding(
-                    get: { assignmentEdits[route.id] ?? AssignmentEdits() },
-                    set: { assignmentEdits[route.id] = $0 }
+                    get: { plan.assignmentEdits[route.id] ?? AssignmentEdits() },
+                    set: { plan.assignmentEdits[route.id] = $0 }
                 ),
                 onStepFocus: { startFocus(FocusTarget(step: $0, assignment: assignment)) },
-                onSessionFocus: focusSession.map { session in { startFocus(FocusTarget(task: session)) } },
+                onSessionFocus: {
+                    if let focusSession {
+                        startFocus(FocusTarget(task: focusSession))
+                    } else {
+                        let minutes = plan.assignmentEdits[route.id]?.estimateMinutes ?? assignment.estimatedTotal
+                        startFocus(FocusTarget(assignment: assignment, minutes: minutes))
+                    }
+                },
                 onResumeFocus: activeFocus == nil ? nil : { showingFocus = true },
-                onToggleCompletion: isManual ? { toggleManualCompletion(route.id) } : nil,
+                onToggleCompletion: stored ? { toggleCompletion(route.id) } : nil,
                 onReviewPlan: {
                     day = focusSession?.startsAt ?? sessions.first?.startsAt ?? assignment.dueAt ?? today
                     assignmentRoute = nil
@@ -181,8 +168,8 @@ struct AppRouter: View {
     }
 
     private func startFocus(_ target: FocusTarget) {
-        if activeFocus == nil { activeFocus = ActiveFocus(target: target) }
-        showingFocus = true
+        if activeFocus == nil { plan.activeFocus = ActiveFocus(target: target) }
+        showingFocus = activeFocus != nil
     }
 
     private func recordEffort(minutes: Int, measuredSeconds: Int?) {
@@ -192,17 +179,17 @@ struct AppRouter: View {
             title: target.title, loggedAt: .now, minutes: minutes,
             plannedMinutes: target.plannedMinutes, measuredSeconds: measuredSeconds
         )
-        guard let data = try? JSONEncoder().encode([entry] + recordedEffort) else { return }
-        effortData = data
+        var updated = plan
+        updated.recordedEffort.insert(entry, at: 0)
+        updated.activeFocus = nil
+        plan = updated
+        guard plan.recordedEffort.first?.id == entry.id else { return }
         showingFocus = false
-        activeFocus = nil
     }
 
-    private func toggleManualCompletion(_ id: InboxAssignment.ID) {
-        var assignments = manual
-        guard let index = assignments.firstIndex(where: { $0.id == id }) else { return }
-        assignments[index].isCompleted.toggle()
-        manual = assignments
+    private func toggleCompletion(_ id: String) {
+        guard let index = plan.assignments.firstIndex(where: { $0.id == id }) else { return }
+        plan.assignments[index].isCompleted.toggle()
         assignmentRoute = nil
     }
 }

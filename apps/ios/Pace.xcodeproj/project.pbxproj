@@ -11,6 +11,8 @@
 		3599A5B8AB3EC48A9D0357BB /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BDD72BFE63183A73367C4752 /* Foundation.framework */; };
 		38966096480EDBFF3FF4B056 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BDD72BFE63183A73367C4752 /* Foundation.framework */; };
 		7BDCE44B3C1C877F67ADE16B /* AppRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C4FA6E0FC07E4593D58C5F /* AppRouter.swift */; };
+		7BDCE44C3C1C877F67ADE16B /* CanvasImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C4FA6F0FC07E4593D58C5F /* CanvasImport.swift */; };
+		7BDCE44D3C1C877F67ADE16B /* WorkspaceSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C4FA700FC07E4593D58C5F /* WorkspaceSetup.swift */; };
 		8B966E0733FA8095D0BA5647 /* TodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2920ECA913445A680A269B58 /* TodayView.swift */; };
 		AB966E0733FA8095D0BA5647 /* WeekView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A920ECA913445A680A269B58 /* WeekView.swift */; };
 		C8B55A52164F18F0391CA6EB /* PaceUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 700DDCAC9432BDD31B28B150 /* PaceUITests.swift */; };
@@ -38,6 +40,8 @@
 		700DDCAC9432BDD31B28B150 /* PaceUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PaceUITests.swift; sourceTree = "<group>"; };
 		85FCB142D721AEE08BB8CF5F /* PaceApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PaceApp.swift; sourceTree = "<group>"; };
 		A8C4FA6E0FC07E4593D58C5F /* AppRouter.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppRouter.swift; sourceTree = "<group>"; };
+		A8C4FA6F0FC07E4593D58C5F /* CanvasImport.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CanvasImport.swift; sourceTree = "<group>"; };
+		A8C4FA700FC07E4593D58C5F /* WorkspaceSetup.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WorkspaceSetup.swift; sourceTree = "<group>"; };
 		BDD72BFE63183A73367C4752 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		CE46FCF0FC7B610072AB9260 /* Pace.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Pace.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D30E9CF67DF4B00B186DAA07 /* PaceUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PaceUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -81,6 +85,8 @@
 			isa = PBXGroup;
 			children = (
 				A8C4FA6E0FC07E4593D58C5F /* AppRouter.swift */,
+				A8C4FA6F0FC07E4593D58C5F /* CanvasImport.swift */,
+				A8C4FA700FC07E4593D58C5F /* WorkspaceSetup.swift */,
 				85FCB142D721AEE08BB8CF5F /* PaceApp.swift */,
 			);
 			path = App;
@@ -267,6 +273,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				7BDCE44B3C1C877F67ADE16B /* AppRouter.swift in Sources */,
+				7BDCE44C3C1C877F67ADE16B /* CanvasImport.swift in Sources */,
+				7BDCE44D3C1C877F67ADE16B /* WorkspaceSetup.swift in Sources */,
 				03C2E015EE08387ED5DCA6DF /* PaceApp.swift in Sources */,
 				8B966E0733FA8095D0BA5647 /* TodayView.swift in Sources */,
 				F8A1FE2A2B174305BAA1EEA0 /* FocusView.swift in Sources */,

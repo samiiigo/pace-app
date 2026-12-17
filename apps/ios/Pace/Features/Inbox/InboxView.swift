@@ -1,16 +1,16 @@
 import SwiftUI
 
 struct InboxView: View {
-    let plan: StudyPlan
+    @Binding var plan: StudyPlan
     let now: Date
-    let assignmentEdits: [InboxAssignment.ID: AssignmentEdits]
     let onSelect: (InboxAssignment) -> Void
 
     @Environment(\.calendar) private var calendar
     @Environment(\.colorScheme) private var scheme
-    @Binding var manual: [InboxAssignment]
+
     @State private var filter = Filter.all
     @State private var search = ""
+    @State private var selectedCourse: String?
     @State private var showingAdd = false
 
     private enum Filter: String, CaseIterable {
@@ -21,7 +21,7 @@ struct InboxView: View {
     }
 
     private var palette: TodayPalette { TodayPalette(scheme: scheme) }
-    private var assignments: [InboxAssignment] { plan.inboxAssignments + manual }
+    private var assignments: [InboxAssignment] { plan.inboxAssignments }
     private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
@@ -49,8 +49,9 @@ struct InboxView: View {
         }
         .sheet(isPresented: $showingAdd) {
             AddInboxAssignment { assignment in
-                manual.append(assignment)
+                plan.assignments.append(assignment)
                 search = ""
+                selectedCourse = nil
                 filter = .all
             }
         }
@@ -107,11 +108,25 @@ struct InboxView: View {
 
             Picker("Assignment filters", selection: $filter) {
                 ForEach(Filter.allCases, id: \.self) { item in
-                    Text(item == .all ? "All (\(activeCount))" : item.rawValue).tag(item)
+                    Text(item == .all ? "Active (\(activeCount))" : item.rawValue).tag(item)
                 }
             }
             .pickerStyle(.menu)
             .paceButton()
+
+            let courses = Set(assignments.map(\.course)).sorted {
+                $0.localizedStandardCompare($1) == .orderedAscending
+            }
+            if courses.count > 1 {
+                Picker("Course filter", selection: $selectedCourse) {
+                    Text("All courses").tag(nil as String?)
+                    ForEach(courses, id: \.self) { course in
+                        Text(course).tag(Optional(course))
+                    }
+                }
+                .pickerStyle(.menu)
+                .paceButton()
+            }
         }
     }
 
@@ -206,11 +221,11 @@ struct InboxView: View {
                 : .dateTime.month(.abbreviated).day().hour().minute()
             format.timeZone = calendar.timeZone
             let prefix = overdue ? "Overdue" : "Due"
-            parts.append("\(prefix) \(deadline.formatted(format))")
+            parts.append("\(prefix) \(deadline.formatted(format.inTimeZone(calendar.timeZone)))")
         } else {
             parts.append("No due date")
         }
-        let edits = assignmentEdits[assignment.id]
+        let edits = plan.assignmentEdits[assignment.id]
         let stepCount = (edits?.steps ?? assignment.detailSteps).count
         if stepCount > 0 { parts.append(stepCount == 1 ? "1 step" : "\(stepCount) steps") }
         if let minutes = edits?.estimateMinutes, minutes > 0 {
@@ -234,6 +249,7 @@ struct InboxView: View {
                 Text("No matching assignments").font(.headline)
                 Text("Try a different search or filter.").foregroundStyle(palette.secondary)
                 Button("Clear filters") {
+                    selectedCourse = nil
                     search = ""
                     filter = .all
                 }
@@ -247,6 +263,7 @@ struct InboxView: View {
     }
 
     private func matches(_ assignment: InboxAssignment) -> Bool {
+        if let selectedCourse, selectedCourse != assignment.course { return false }
         if !query.isEmpty && !assignment.title.localizedStandardContains(query)
             && !assignment.course.localizedStandardContains(query) {
             return false
@@ -271,7 +288,8 @@ struct InboxView: View {
 
 }
 
-private struct AddInboxAssignment: View {
+struct AddInboxAssignment: View {
+    var original: InboxAssignment? = nil
     let onSave: (InboxAssignment) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -300,7 +318,15 @@ private struct AddInboxAssignment: View {
                     }
                 }
             }
-            .navigationTitle("Add assignment")
+            .navigationTitle(original == nil ? "Add assignment" : "Edit assignment")
+            .onAppear {
+                guard let original else { return }
+                title = original.title
+                course = original.course
+                instructions = original.instructions ?? ""
+                hasDeadline = original.dueAt != nil
+                dueAt = original.dueAt ?? .now
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -315,7 +341,9 @@ private struct AddInboxAssignment: View {
     }
 
     private func save() {
-        var assignment = InboxAssignment(id: UUID().uuidString, title: trimmedTitle, course: trimmedCourse)
+        var assignment = InboxAssignment(id: original?.id ?? UUID().uuidString, title: trimmedTitle, course: trimmedCourse)
+        assignment.scheduleStatus = original?.scheduleStatus
+        assignment.isCompleted = original?.isCompleted ?? false
         assignment.dueAt = hasDeadline ? dueAt : nil
         let notes = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
         assignment.instructions = notes.isEmpty ? nil : notes

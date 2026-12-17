@@ -8,10 +8,14 @@ struct SettingsView: View {
     @State private var exporting = false
     @State private var exportFailed = false
     @State private var exportDocument: SettingsExport?
-    let plan: StudyPlan
-    let manualAssignments: [InboxAssignment]
-    let assignmentEdits: [InboxAssignment.ID: AssignmentEdits]
+    @Binding var plan: StudyPlan
+    let resetWorkspace: () -> Void
     let onActivity: () -> Void
+
+    private var preferences: PlanningPreferences { plan.preferences ?? PlanningPreferences() }
+    private var preferencesBinding: Binding<PlanningPreferences> {
+        Binding(get: { preferences }, set: { plan.preferences = $0 })
+    }
 
     private var palette: TodayPalette { TodayPalette(scheme: scheme) }
 
@@ -28,7 +32,9 @@ struct SettingsView: View {
         }
 
         SettingsGroup("Account & appearance") {
-            row("Local workspace", detail: "Manual mode")
+            navigationRow("Profile & account", detail: plan.profile?.displayName ?? "On this device") {
+                ProfileScreen(plan: $plan, reset: resetWorkspace)
+            }
             Divider().padding(.leading, 16)
             LabeledContent("Appearance") {
                 Picker("Appearance", selection: $appearance) {
@@ -44,18 +50,29 @@ struct SettingsView: View {
         }
 
         SettingsGroup("Connections") {
-            row("Canvas LMS", detail: "Not connected")
-            Divider().padding(.leading, 16)
-            row("Outlook Calendar", detail: "Not connected")
+            navigationRow("Canvas & Outlook", detail: "Manage coursework and calendar sources") {
+                ConnectionsScreen(plan: $plan)
+            }
         }
 
-        SettingsGroup("Planning & automation") {
-            row("Study hours & breaks", detail: "Default: 8:00 AM–9:00 PM · 180 min daily cap")
-            Divider().padding(.leading, 16)
-            row("Deadline buffer", detail: "Default: 2 hours before due time")
+        SettingsGroup("Planning") {
+            navigationRow("Study preferences", detail: "Time zone, availability, breaks and limits") {
+                Form { PlanningFields(preferences: preferencesBinding) }
+                    .navigationTitle("Study preferences")
+            }
+        }
+
+        SettingsGroup("Notifications") {
+            navigationRow("Study reminders", detail: plan.studyReminders == true ? "On" : "Off") {
+                ReminderSettings(plan: $plan)
+            }
+        }
+
+        SettingsGroup("Automation") {
+            row("Calendar booking", detail: "Available when calendar services are connected")
             Divider().padding(.leading, 16)
             Toggle(isOn: $privateTitles) {
-                rowLabel("Private calendar titles", detail: "Publish as “Study session”")
+                rowLabel("Private calendar titles", detail: "Use “Study session” for future calendar bookings")
             }
             .padding(16)
         }
@@ -72,8 +89,7 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(palette.accent)
-            Divider().padding(.leading, 16)
-            row("Delete account & purge data", detail: "No account connected")
+
         }
         .fileExporter(isPresented: $exporting, document: exportDocument, contentType: .json, defaultFilename: "pace-data") { result in
             if case .failure = result { exportFailed = true }
@@ -81,6 +97,20 @@ struct SettingsView: View {
         .alert("Couldn’t export data", isPresented: $exportFailed) {
             Button("OK", role: .cancel) {}
         }
+    }
+
+    private func navigationRow<Destination: View>(_ title: String, detail: String,
+                                                   @ViewBuilder destination: () -> Destination) -> some View {
+        NavigationLink(destination: destination()) {
+            HStack {
+                rowLabel(title, detail: detail)
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+            }
+            .padding(16)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func row(_ title: String, detail: String) -> some View {
@@ -103,9 +133,10 @@ struct SettingsView: View {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
             let data = try encoder.encode(LocalData(
-                assignments: plan.inboxAssignments + manualAssignments, assignmentEdits: assignmentEdits,
+                assignments: plan.inboxAssignments, recordedEffort: plan.recordedEffort,
+                assignmentEdits: plan.assignmentEdits, preferences: preferences,
                 sessions: plan.sessions, completedSessionIDs: plan.completed.sorted(),
-                appearance: appearance, privateCalendarTitles: privateTitles
+                profile: plan.profile, studyReminders: plan.studyReminders ?? false, appearance: appearance, privateCalendarTitles: privateTitles
             ))
             exportDocument = SettingsExport(data: data)
             exporting = true
@@ -116,9 +147,13 @@ struct SettingsView: View {
 
     private struct LocalData: Encodable {
         let assignments: [InboxAssignment]
+        let recordedEffort: [FocusEffort]
         let assignmentEdits: [InboxAssignment.ID: AssignmentEdits]
+        let preferences: PlanningPreferences
         let sessions: [StudyTask]
         let completedSessionIDs: [StudyTask.ID]
+        let profile: LocalProfile?
+        let studyReminders: Bool
         let appearance: String
         let privateCalendarTitles: Bool
     }

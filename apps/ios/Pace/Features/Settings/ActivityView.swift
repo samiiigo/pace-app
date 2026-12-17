@@ -3,7 +3,6 @@ import SwiftUI
 struct ActivityView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.calendar) private var calendar
-    @State private var showingSyncInfo = false
     let lastSync: Date?
     let today: Date
     let recordedEffort: [FocusEffort]
@@ -15,7 +14,7 @@ struct ActivityView: View {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Activity").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                    Text("Canvas syncs, plan updates, and Outlook writes")
+                    Text("Canvas imports and study time")
                         .font(.footnote).foregroundStyle(palette.secondary)
                 }
 
@@ -24,7 +23,7 @@ struct ActivityView: View {
                     SettingsGroup(calendar.isDate(lastSync, inSameDayAs: today) ? "Today · \(date)" : date) {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                Text("Synced")
+                                Text("Imported")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(palette.success)
                                     .padding(.horizontal, 10)
@@ -35,7 +34,7 @@ struct ActivityView: View {
                                     .font(.footnote.monospacedDigit())
                                     .foregroundStyle(palette.secondary)
                             }
-                            Text("Last successful sync").font(.headline)
+                            Text("Last successful Canvas import").font(.headline)
                         }
                         .padding(16)
                     }
@@ -72,15 +71,5 @@ struct ActivityView: View {
         }
         .background(palette.background)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Sync all sources now", systemImage: "arrow.clockwise") { showingSyncInfo = true }
-            }
-        }
-        .alert("Sync unavailable", isPresented: $showingSyncInfo) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Canvas and Outlook are disconnected.")
-        }
     }
 }
