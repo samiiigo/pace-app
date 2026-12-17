@@ -10,14 +10,15 @@ struct AssignmentDetail: View {
     let assignment: InboxAssignment
     let sessions: [StudyTask]
     @Binding var edits: AssignmentEdits
+    let onStepFocus: (InboxAssignment.Step) -> Void
     let onSessionFocus: (() -> Void)?
+    let onResumeFocus: (() -> Void)?
     let onToggleCompletion: (() -> Void)?
     let onReviewPlan: () -> Void
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var dynamicType
     @State private var editor: Editor?
-    @State private var focusedStep: InboxAssignment.Step?
     @State private var estimateInput = ""
     @State private var stepDraft: [InboxAssignment.Step] = []
 
@@ -116,7 +117,6 @@ struct AssignmentDetail: View {
             }
         }
         .sheet(item: $editor, content: editorSheet)
-        .sheet(item: $focusedStep) { FocusView(step: $0) }
     }
 
     private var header: some View {
@@ -256,9 +256,13 @@ struct AssignmentDetail: View {
     private var actions: some View {
         let layout = dynamicType.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
         return layout {
-            if nextStep != nil || steps.isEmpty && onSessionFocus != nil {
+            if let onResumeFocus {
+                Button(action: onResumeFocus) {
+                    Label("Return to Focus", systemImage: "timer").frame(maxWidth: .infinity)
+                }.paceButton(prominent: true)
+            } else if nextStep != nil || steps.isEmpty && onSessionFocus != nil {
                 Button {
-                    if let nextStep { focusedStep = nextStep }
+                    if let nextStep { onStepFocus(nextStep) }
                     else { onSessionFocus?() }
                 } label: {
                     Label(nextStep == nil ? "Start focus" : "Start next step", systemImage: "play.fill")
@@ -324,6 +328,7 @@ struct AssignmentDetail: View {
                     Form {
                         ForEach($stepDraft) { $step in
                             TextField("Step", text: $step.title, axis: .vertical)
+                                .accessibilityIdentifier("stepDraftTitle")
                         }.onDelete { stepDraft.remove(atOffsets: $0) }
                         Button("Add step") {
                             stepDraft.append(.init(id: UUID().uuidString, title: ""))

@@ -1,4 +1,3 @@
-import Combine
 import SwiftUI
 
 struct StudyTask: Identifiable, Codable {
@@ -82,18 +81,6 @@ extension View {
     }
 }
 
-struct CourseIcon: View {
-    let task: StudyTask
-    var body: some View {
-        Image(systemName: "book")
-            .font(.system(size: 19, weight: .medium))
-            .foregroundStyle(Color.accentColor)
-            .frame(width: 44, height: 44)
-            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
-            .accessibilityHidden(true)
-    }
-}
-
 struct TodayPalette {
     let scheme: ColorScheme
 
@@ -118,40 +105,11 @@ struct TodayPalette {
     }
 }
 
-struct TodayFocus {
-    private var taskID: StudyTask.ID?
-    private var deadline: Date?
-    private var pausedSeconds: Int?
-
-    func remaining(for task: StudyTask, at date: Date) -> Int? {
-        guard taskID == task.id else { return nil }
-        if let deadline {
-            return max(0, Int(ceil(deadline.timeIntervalSince(date))))
-        }
-        return pausedSeconds
-    }
-
-    func isRunning(for task: StudyTask, at date: Date) -> Bool {
-        taskID == task.id && (deadline.map { $0 > date } ?? false)
-    }
-
-    mutating func toggle(_ task: StudyTask, at date: Date = .now) {
-        if isRunning(for: task, at: date) {
-            pausedSeconds = remaining(for: task, at: date)
-            deadline = nil
-        } else {
-            let seconds = remaining(for: task, at: date) ?? 0
-            taskID = task.id
-            pausedSeconds = nil
-            deadline = date.addingTimeInterval(seconds > 0 ? Double(seconds) : Double(task.minutes) * 60)
-        }
-    }
-}
-
 struct TodayView: View {
     let plan: StudyPlan
     let today: Date
-    @Binding var focus: TodayFocus
+    let activeFocus: ActiveFocus?
+    let onFocus: (StudyTask) -> Void
     let onSelect: (StudyTask) -> Void
     let onWeek: () -> Void
     let onActivity: () -> Void
@@ -323,48 +281,39 @@ struct TodayView: View {
                 .padding(8)
                 .background(palette.background, in: RoundedRectangle(cornerRadius: 12))
 
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    focusControls(task, at: context.date)
+                if let activeFocus, activeFocus.target.sessionID == task.id,
+                   let plannedSeconds = activeFocus.target.plannedSeconds {
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        let remaining = max(0, plannedSeconds - activeFocus.elapsedSeconds())
+                        HStack {
+                            Label(activeFocus.isRunning ? "Focus active" : "Focus paused", systemImage: "timer")
+                            Spacer()
+                            Text(Duration.seconds(remaining), format: .time(pattern: .minuteSecond))
+                                .monospacedDigit()
+                        }
+                        .font(.system(size: labelSize, weight: .semibold))
+                        .foregroundStyle(palette.timer)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(palette.timerBackground, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                }
+
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        stepsButton(task).fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 0)
+                        focusButton(task).fixedSize(horizontal: true, vertical: false)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        stepsButton(task)
+                        focusButton(task)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .paceCard()
-        }
-    }
-
-    private func focusControls(_ task: StudyTask, at date: Date) -> some View {
-        let remaining = focus.remaining(for: task, at: date)
-        let running = focus.isRunning(for: task, at: date)
-        let action = running ? "Pause Focus" : (remaining ?? 0) > 0 ? "Resume Focus" : "Start \(task.minutes)m Focus"
-
-        return VStack(spacing: 16) {
-            if let remaining {
-                HStack {
-                    Label(remaining == 0 ? "Focus complete" : running ? "Focus active" : "Focus paused", systemImage: "timer")
-                    Spacer()
-                    Text(String(format: "%02d:%02d", remaining / 60, remaining % 60))
-                        .monospacedDigit()
-                        .accessibilityLabel("\(remaining / 60) minutes, \(remaining % 60) seconds")
-                }
-                .font(.system(size: labelSize, weight: .semibold))
-                .foregroundStyle(palette.timer)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .background(palette.timerBackground, in: RoundedRectangle(cornerRadius: 12))
-            }
-
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    stepsButton(task).fixedSize(horizontal: true, vertical: false)
-                    Spacer(minLength: 0)
-                    focusButton(task, action: action, running: running).fixedSize(horizontal: true, vertical: false)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    stepsButton(task)
-                    focusButton(task, action: action, running: running)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }
         }
     }
 
@@ -382,9 +331,10 @@ struct TodayView: View {
         .paceButton()
     }
 
-    private func focusButton(_ task: StudyTask, action: String, running: Bool) -> some View {
-        Button { focus.toggle(task) } label: {
-            Label(action, systemImage: running ? "pause.fill" : "play.fill")
+    private func focusButton(_ task: StudyTask) -> some View {
+        Button { onFocus(task) } label: {
+            Label(activeFocus == nil ? "Start \(task.minutes)m Focus" : "Return to Focus",
+                  systemImage: activeFocus == nil ? "play.fill" : "timer")
                 .font(.system(size: labelSize, weight: .semibold))
         }
         .controlSize(.large)
@@ -489,51 +439,5 @@ struct TodayView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(background, in: Capsule())
-    }
-}
-
-struct FocusView: View {
-    private let task: StudyTask?
-    private let title: String
-    private let minutes: Int?
-    @Environment(\.dismiss) private var dismiss
-    @State private var elapsed = 0
-    @State private var running = true
-    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-
-    init(task: StudyTask) {
-        self.task = task
-        title = task.title
-        minutes = task.minutes
-    }
-
-    init(step: InboxAssignment.Step) {
-        task = nil
-        title = step.title
-        minutes = step.minutes
-    }
-    var body: some View {
-        VStack(spacing: 24) {
-            Spacer()
-            if let task { CourseIcon(task: task) }
-            Text(title).font(.title2.bold()).multilineTextAlignment(.center)
-            Text(running ? "Focusing" : "Paused").foregroundStyle(.secondary).font(.subheadline)
-            Text(String(format: "%02d:%02d:%02d", elapsed / 3600, elapsed / 60 % 60, elapsed % 60))
-                .font(.system(size: 55, weight: .semibold, design: .monospaced))
-                .minimumScaleFactor(0.5)
-                .lineLimit(1)
-                .contentTransition(.numericText())
-                .accessibilityLabel("\(elapsed / 60) minutes, \(elapsed % 60) seconds")
-            if let minutes { Text("\(minutes) min planned").foregroundStyle(.secondary) }
-            Spacer()
-            Button { running.toggle() } label: {
-                Label(running ? "Pause" : "Resume", systemImage: running ? "pause.fill" : "play.fill").frame(maxWidth: .infinity)
-            }.controlSize(.large).paceButton(prominent: true)
-            Button("End session") { dismiss() }.controlSize(.large).paceButton()
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(uiColor: .systemGroupedBackground))
-        .onReceive(timer) { _ in if running { elapsed += 1 } }
     }
 }

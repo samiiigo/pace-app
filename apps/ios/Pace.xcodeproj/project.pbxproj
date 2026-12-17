@@ -19,6 +19,7 @@
 		42CAF79B66D744B39BED22F0 /* AssignmentDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42CAF79B66D744B39BED22F1 /* AssignmentDetail.swift */; };
 		DB6E047D37A34B588A100003 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB6E047D37A34B588A100001 /* SettingsView.swift */; };
 		DB6E047D37A34B588A100004 /* ActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB6E047D37A34B588A100002 /* ActivityView.swift */; };
+		F8A1FE2A2B174305BAA1EEA0 /* FocusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8A1FE2A2B174305BAA1EEA1 /* FocusView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -45,6 +46,7 @@
 		42CAF79B66D744B39BED22F1 /* AssignmentDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssignmentDetail.swift; sourceTree = "<group>"; };
 		DB6E047D37A34B588A100001 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		DB6E047D37A34B588A100002 /* ActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityView.swift; sourceTree = "<group>"; };
+		F8A1FE2A2B174305BAA1EEA1 /* FocusView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -106,6 +108,7 @@
 			children = (
 				05BAA1B21C97368F500817C2 /* Inbox */,
 				A920ECA913445A680A269B58 /* WeekView.swift */,
+				F8A1FE2A2B174305BAA1EEA1 /* FocusView.swift */,
 				37DD40687EC9F2975BE8C086 /* Today */,
 				DB6E047D37A34B588A100005 /* Settings */,
 			);
@@ -266,6 +269,7 @@
 				7BDCE44B3C1C877F67ADE16B /* AppRouter.swift in Sources */,
 				03C2E015EE08387ED5DCA6DF /* PaceApp.swift in Sources */,
 				8B966E0733FA8095D0BA5647 /* TodayView.swift in Sources */,
+				F8A1FE2A2B174305BAA1EEA0 /* FocusView.swift in Sources */,
 				AB966E0733FA8095D0BA5647 /* WeekView.swift in Sources */,
 				DB6E047D37A34B588A100004 /* ActivityView.swift in Sources */,
 				DB6E047D37A34B588A100003 /* SettingsView.swift in Sources */,

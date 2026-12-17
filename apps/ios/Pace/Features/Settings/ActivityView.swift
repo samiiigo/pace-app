@@ -6,6 +6,7 @@ struct ActivityView: View {
     @State private var showingSyncInfo = false
     let lastSync: Date?
     let today: Date
+    let recordedEffort: [FocusEffort]
 
     private var palette: TodayPalette { TodayPalette(scheme: scheme) }
 
@@ -47,6 +48,21 @@ struct ActivityView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(16)
+                    }
+                }
+                if !recordedEffort.isEmpty {
+                    SettingsGroup("Logged study time") {
+                        ForEach(recordedEffort) { entry in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(entry.title).font(.headline)
+                                Text("\(entry.minutes) min · \(entry.loggedAt.formatted(date: .abbreviated, time: .shortened))")
+                                    .font(.subheadline.monospacedDigit())
+                                    .foregroundStyle(palette.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(16)
+                            if entry.id != recordedEffort.last?.id { Divider() }
+                        }
                     }
                 }
             }
