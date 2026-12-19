@@ -1,7 +1,13 @@
 import type { SVGProps } from "react";
 
-export type IconName = "today" | "inbox" | "calendar" | "settings" | "play" | "pause" | "check" | "chevron" | "clock" | "refresh" | "plus" | "book" | "chart" | "code" | "close" | "alert" | "arrow" | "sun" | "moon";
+export type IconName = "today" | "inbox" | "calendar" | "settings" | "play" | "pause" | "check" | "chevron" | "clock" | "refresh" | "plus" | "book" | "chart" | "code" | "close" | "alert" | "arrow" | "sun" | "moon" | "download" | "history" | "search" | "external" | "school" | "trash";
 const paths: Record<IconName, React.ReactNode> = {
+ search: <><circle cx="10.8" cy="10.8" r="6.3"/><path d="m15.5 15.5 5 5"/></>,
+ history: <><path d="M3 12a9 9 0 1 1 2.6 6.4M3 12V5m0 7h7"/><path d="M12 7v5l4 2"/></>,
+ external: <><path d="M14 4h6v6m0-6-9 9M19 13v6H5V5h6"/></>,
+ school: <><path d="m2 9 10-5 10 5-10 5L2 9Zm4 2v6l6 3 6-3v-6m4-2v7"/></>,
+ trash: <><path d="M4 7h16M9 7V4h6v3m3 0-1 14H7L6 7m4 4v6m4-6v6"/></>,
+ download: <path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/>,
  today: <><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M8 12l3 3 5-6"/></>,
  inbox: <><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 13h5l2 3h4l2-3h5"/></>,
  calendar: <><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18M8 14h2m4 0h2m-8 3h2"/></>,

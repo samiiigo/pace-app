@@ -14,9 +14,17 @@ Consult the [architecture plan](<docs/Pace - Canvas Study Planner Requirements a
 
 ### Personal Canvas testing
 
-In the web client, choose **Import with a personal API key** during setup or under **Settings → Canvas LMS**. Use your own access token with `canvas.txstate.edu` or your school's `*.instructure.com` host. Pace reads the selected courses' assignments into this browser's Inbox. The token is used during import and never saved by Pace.
+In the web client, choose **Import with a personal API key** during setup or under **Settings → Canvas & Outlook**. Use your own access token with `canvas.txstate.edu` or your school's `*.instructure.com` host. Pace reads the selected courses' assignments into this browser's Inbox. The token is used during import and never saved by Pace.
 
 The importer is enabled in development. For a single-user production preview, set `PACE_PERSONAL_CANVAS_IMPORT=1` on the server. Canvas requires OAuth for shared deployments.
+
+### Web planner
+
+Complete setup, then use Inbox to add or import assignments, edit estimates and steps, and schedule study time. Today and Week show the active plan. Focus keeps running or paused time across reloads, and saved effort appears in Activity. Settings manages your local profile, appearance, study preferences, reminders, JSON export, and workspace reset.
+
+The main web routes are `/today`, `/inbox`, `/week`, `/settings`, `/activity`, `/focus`, and `/setup`. Assignment details use `/inbox/[id]`, and Settings has subpages for profile, connections, preferences, and reminders. Add `?day=2026-12-17&view=day` to the Week route to link to a specific day.
+
+Pace saves the web workspace in the current browser. Study reminders work while the web app is open. Outlook and production Canvas connections require the configured services described below.
 
 ### iOS planner
 
