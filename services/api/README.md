@@ -1,0 +1,91 @@
+# Pace API — authentication and Canvas
+
+FastAPI is the central application API. Supabase Auth owns account registration,
+sign-in, verification, password reset, refresh and sign-out. Clients use the
+platform's Supabase SDK to obtain a session and send **only the access token**
+to the Pace API as `Authorization: Bearer <access token>`.
+
+## Run locally
+
+Use Python 3.10+ (3.12 matches the container).
+
+```sh
+cd services/api
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[test]'
+cp -n .env.example .env
+uvicorn pace_api.main:create_app --factory --env-file .env --reload
+```
+
+The example uses Pace's Supabase project URL. Supply a different URL for staging.
+For projects with asymmetric RSA or EC signing keys, no API key or signing
+secret is required by this service. If the project still issues HS256 tokens, set
+`SUPABASE_PUBLISHABLE_KEY` to its publishable API key. Legacy tokens then require
+an Auth network request; migrating to asymmetric keys is recommended for scale.
+Never use the service-role key, secret key or JWT signing secret here.
+
+Configure sign-in methods and approved redirect URLs in the existing Supabase
+dashboard. No schema change is needed for this phase. Sign in via a Supabase
+client (not through a new password endpoint in Pace) to obtain an access token.
+
+```sh
+curl http://127.0.0.1:8000/health/live
+curl http://127.0.0.1:8000/v1/me
+# Expected: 401 without a token.
+# With a short-lived access token from a signed-in test account:
+curl -H "Authorization: Bearer $PACE_ACCESS_TOKEN" http://127.0.0.1:8000/v1/me
+# Expected: {"id":"<Supabase user UUID>","email":"<user email>"}
+```
+
+Open `http://127.0.0.1:8000/docs` for OpenAPI documentation. Don't commit
+tokens or put them in URLs, logs or shared shell history.
+
+## Personal Canvas preview
+
+See the [Canvas integration guide](../../docs/canvas-integration.md) for the
+complete flow and requested IT scopes. Set `PACE_PERSONAL_CANVAS_IMPORT=1` only on
+your private local API, then restart. The default approved school host is
+`canvas.txstate.edu`; additional exact institution hostnames can be configured
+with `PACE_CANVAS_HOSTS`. The web and iOS clients use the same
+`GET/POST /v1/canvas/personal` endpoint for capability, authenticated Canvas
+course discovery and read-only coursework snapshots. Tokens are used only for
+that request, never stored or logged. This endpoint is deliberately separate
+from Supabase account authentication and disabled in multi-user deployments.
+
+## Authentication and scaling
+
+- `GET /v1/me` retrieves only the identity authenticated by the bearer token.
+- Import `current_user` as a FastAPI dependency on future account-owned
+  endpoints; derive ownership from the principal, never request-supplied IDs.
+- The API enforces issuer, audience, expiry, issuance time, user UUID, role,
+  session ID and signature. Anonymous, service-role and invalid tokens fail.
+- Asymmetric keys are fetched only from the configured Supabase project and
+  cached for five minutes per replica, with a refresh cooldown. No local user
+  sessions, passwords, or refresh tokens are stored.
+- JWTs may remain valid until expiry after signing out; sensitive account
+  operations added in the future must check active sessions server-side.
+- This phase does not add database tables or sign-in screens. Existing local
+  planner data must not be automatically merged into a signed-in account.
+  Web session cookies/CSRF and native secure session storage/PKCE are client
+  integration work, not part of this API foundation.
+
+## Tests and container
+
+```sh
+python -m pytest
+docker build -t pace-api .
+docker run --rm --env-file .env -p 127.0.0.1:8000:8000 pace-api
+```
+
+Deploy identical containers behind a load balancer with no session affinity.
+Use `/health/live` as the liveness probe and `/health/ready` as the startup/
+readiness probe (local process readiness, not a Supabase connectivity check).
+Provide runtime environment variables per deployment. Restrict
+`PACE_CORS_ORIGINS` to approved web origins and use HTTPS. Scale replicas
+independently; later, scale workers separately and apply shared ingress rate
+limits. The tests use isolated signing keys and mock Supabase and Canvas responses, so they
+do not need live user accounts or project credentials.
+
+References: [Supabase JWT verification](https://supabase.com/docs/guides/auth/jwts)
+and [Supabase signing keys](https://supabase.com/docs/guides/auth/signing-keys).

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { canvasKindLabel, canvasStatusLabel } from "../setup-data";
 import { dateKey, dateTime, dayLabel, formatDate, fullDay, sessionTime, shiftDay,
   type Assignment, type Session, type Workspace } from "../planner";
 import { AssignmentEditor, ScheduleEditor } from "./assignment";
@@ -147,7 +148,7 @@ export function Inbox({ workspace, today, open, save, filters, setFilters }: {
                   <strong>{item.title}</strong>
                   <small className="settings-detail muted">{item.due !== null ? `${!item.done && item.due < Date.now() ? "Overdue" : "Due"} ${formatDate(item.due, zone, dateTime)}` : "No due date"}
                     {item.steps.length > 0 && ` · ${item.steps.length} ${item.steps.length === 1 ? "step" : "steps"}`}
-                    {item.estimate && ` · ${item.estimate} min`}{item.canvas && ` · Canvas ${item.canvas.submitted ? "submitted or excused" : "not submitted"}`}
+                    {item.estimate && ` · ${item.estimate} min`}{item.canvas && ` · ${canvasKindLabel(item.canvas.kind)} · Canvas: ${canvasStatusLabel(item.canvas.submissionStatus, item.canvas.submitted)}`}
                   </small>
                 </span><Icon name="chevron" className="muted" width={16} />
               </button>;

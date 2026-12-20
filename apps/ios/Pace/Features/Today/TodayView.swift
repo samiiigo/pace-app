@@ -93,6 +93,7 @@ struct StudyPlan: Codable {
     var completed: Set<StudyTask.ID> = []
     var conflict: ScheduleConflict?
     var lastSync: Date?
+    var canvasConnection: CanvasConnection?
 }
 
 extension View {

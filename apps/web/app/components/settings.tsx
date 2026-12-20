@@ -39,7 +39,7 @@ export function SettingsScreen({ workspace, update, open, activity }: SettingsPr
         </label>
       </Group>
       <Group title="Connections">
-        <SettingLink title="Canvas LMS" detail={workspace.import ? "Connected · Read-only" : "Manual entry · Import available"} connected={!!workspace.import} open={() => open("Canvas & Outlook")} />
+        <SettingLink title="Canvas LMS" detail={workspace.import ? "Imported · Read-only" : "Manual entry · Import available"} connected={!!workspace.import} open={() => open("Canvas & Outlook")} />
         <SettingLink title="Outlook Calendar" detail="Awaiting configuration" open={() => open("Canvas & Outlook")} />
       </Group>
       <Group title="Planning & automation">
@@ -102,10 +102,12 @@ export function SettingsDetail({ screen, workspace, update, back, reset, onImpor
     </>}
     {screen === "Canvas & Outlook" && <Group title="Sources">
       <div className="settings-row"><span>Canvas LMS<small className="muted settings-detail">{workspace.import?.host ?? "Manual entry"}</small></span></div>
-      <button className="settings-row accent" aria-expanded={importing} onClick={() => setImporting(!importing)}>Import Canvas assignments<Icon name="download" width={18} /></button>
-      {importing && <ImportForm host={workspace.import?.host} onFinish={data => { onImport(data); setImporting(false); setNotice("Canvas import complete."); }} />}
+      <button className="settings-row accent" aria-expanded={importing} onClick={() => setImporting(!importing)}>{workspace.import ? "Refresh Canvas coursework" : "Import Canvas coursework"}<Icon name="download" width={18} /></button>
+      {importing && <ImportForm connection={workspace.import} onFinish={data => { onImport(data); setImporting(false); setNotice(`Canvas refresh complete: ${data.assignments.length} items read.`); }} />}
+      {workspace.import && <p className="settings-row muted">Last successful import: {new Date(workspace.import.importedAt).toLocaleString()}</p>}
+      {workspace.import?.warnings?.map(warning => <p className="settings-row warning" key={warning}>{warning}</p>)}
       {workspace.import && <button className="settings-row destructive" onClick={() => {
-        if (window.confirm("Remove Canvas assignments and their scheduled sessions from this workspace?")) { removeImport(); setNotice(""); }
+        if (window.confirm("Remove Canvas coursework and its scheduled sessions from this workspace?")) { removeImport(); setNotice(""); }
       }}>Remove Canvas import</button>}
       <div className="settings-row"><span>Outlook Calendar<small className="muted settings-detail">Calendar connection awaits configuration.</small></span></div>
     </Group>}

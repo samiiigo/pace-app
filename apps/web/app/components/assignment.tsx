@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { canvasKindLabel, canvasStatusLabel } from "../setup-data";
 import { dateTime, endsAt, formatDate, parseWall, sessionChecks, sessionTime, wallTime,
   type Assignment, type Session, type Step, type Target, type Workspace } from "../planner";
 import { Icon } from "./icons";
@@ -130,7 +131,7 @@ export function AssignmentDetail({ item, workspace, selectedSession, back, updat
         <div className="assignment-meta">
           <p className="muted">{item.due !== null ? `Due ${formatDate(item.due, zone, dateTime)}` : "No due date"}</p>
           {item.canvas && <>
-            <span className="muted small">Canvas: {item.canvas.submitted ? "Submitted" : "Not submitted"}</span>
+            <span className="muted small">{canvasKindLabel(item.canvas.kind)} · Canvas: {canvasStatusLabel(item.canvas.submissionStatus, item.canvas.submitted)}</span>
             {item.canvas.url.startsWith("https://") && <a className="action-link" href={item.canvas.url} target="_blank" rel="noopener noreferrer"><Icon name="external" width={16} height={16} />Open in Canvas</a>}
           </>}
         </div>

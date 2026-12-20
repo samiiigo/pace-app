@@ -1,4 +1,4 @@
-import { setupStorageKey, type SetupData } from "./setup-data";
+import { setupStorageKey, type CanvasConnection, type CanvasKind, type CanvasSubmissionStatus, type SetupData } from "./setup-data";
 
 export type Profile = { name: string; institution: string };
 type Hours = { start: string; end: string };
@@ -21,7 +21,7 @@ export type Assignment = {
   estimate: number | null;
   steps: Step[];
   done: boolean;
-  canvas?: { url: string; submitted: boolean };
+  canvas?: { url: string; submitted: boolean; kind?: CanvasKind; submissionStatus?: CanvasSubmissionStatus; courseId?: string; sourceIds?: string[] };
 };
 export type Session = {
   id: string;
@@ -55,7 +55,7 @@ export type Workspace = {
   sessions: Session[];
   activeFocus: Focus | null;
   effort: Effort[];
-  import: { host: string; importedAt: string } | null;
+  import: CanvasConnection | null;
   appearance: "system" | "light" | "dark";
   privateTitles: boolean;
   reminders: boolean;
@@ -77,18 +77,40 @@ export function newWorkspace(): Workspace {
 }
 
 export function importCanvas(workspace: Workspace, canvas: NonNullable<SetupData["canvas"]>): Workspace {
+  if (workspace.import && (workspace.import.host !== canvas.host ||
+      (workspace.import.accountId && workspace.import.accountId !== canvas.accountId))) {
+    throw new Error("Use the original Canvas account or remove its import before switching accounts.");
+  }
   const assignments = new Map(workspace.assignments.map(item => [item.id, item]));
+  const aliases = new Map<string, string>();
+  for (const item of workspace.assignments) {
+    if (item.canvas) for (const source of [item.id, ...(item.canvas.sourceIds ?? [])]) aliases.set(source, item.id);
+  }
   for (const item of canvas.assignments) {
-    const previous = assignments.get(item.id);
-    assignments.set(item.id, {
-      id: item.id, title: item.title, course: item.course,
+    const sourceIds = new Set([item.id, ...(item.sourceIds ?? [])]);
+    const matchingId = [...sourceIds].map(source => aliases.get(source)).find(Boolean);
+    const previous = assignments.get(item.id) ?? (matchingId ? assignments.get(matchingId) : undefined);
+    const localId = previous?.id ?? item.id;
+    const retainedSources = [...new Set([...sourceIds, ...(previous?.canvas?.sourceIds ?? [])])];
+    for (const source of retainedSources) aliases.set(source, localId);
+    assignments.set(localId, {
+      id: localId, title: item.title, course: item.course,
       due: item.dueAt && Number.isFinite(Date.parse(item.dueAt)) ? Date.parse(item.dueAt) : null,
-      instructions: previous?.instructions ?? "", steps: previous?.steps ?? [],
+      instructions: item.instructions ?? previous?.instructions ?? "", steps: previous?.steps ?? [],
       estimate: previous?.estimate ?? null, done: previous?.done ?? item.submitted,
-      canvas: { url: item.url, submitted: item.submitted },
+      canvas: {
+        url: item.url, submitted: item.submitted, kind: item.kind, submissionStatus: item.submissionStatus, courseId: item.courseId,
+        sourceIds: retainedSources,
+      },
     });
   }
-  return { ...workspace, assignments: [...assignments.values()], import: { host: canvas.host, importedAt: canvas.importedAt } };
+  const connection: CanvasConnection = {
+    host: canvas.host, importedAt: canvas.importedAt,
+    accountId: canvas.accountId ?? workspace.import?.accountId,
+    courseIds: canvas.courseIds ?? workspace.import?.courseIds,
+    warnings: canvas.warnings,
+  };
+  return { ...workspace, assignments: [...assignments.values()], import: connection };
 }
 
 export function loadWorkspace(): Workspace {

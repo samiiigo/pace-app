@@ -49,18 +49,19 @@ The iOS app caches the last agenda with its timestamp. Queue offline timer and c
 
 # 3  Canvas ingestion
 
-**CV-01 · Authorization.** Use a registered school host, system browser and server-side [OAuth callback and token exchange](https://developerdocs.instructure.com/services/canvas/oauth2/file.oauth_endpoints). Associate provider user ID with host and internal account. Lock refresh per connection. Pause on revoked access. Never collect passwords or pasted personal tokens.
+**CV-01 · Authorization.** Use a registered school host, system browser and server-side [OAuth callback and token exchange](https://developerdocs.instructure.com/services/canvas/oauth2/file.oauth_endpoints). Associate provider user ID with host and internal account. Lock refresh per connection. Pause on revoked access. Never collect passwords or pasted personal tokens in shared deployments. The separate private, developer-only [personal Canvas preview](canvas-integration.md) uses a transient token to validate the adapter before OAuth approval.
 
 | Endpoint under /api/v1 | Purpose |
 | - | - |
 | `GET /users/self/profile` | Bind the signed-in student, discarding unrelated fields |
 | `GET /courses?enrollment_type=student&enrollment_state=active` | Populate the course picker |
 | `GET /courses/{course}/assignments?include[]=submission&override_assignment_dates=true` | Inventory accessible coursework, including undated items and effective student deadlines |
+| `GET /courses/{course}/quizzes`, `GET /courses/{course}/quizzes/{id}/submissions`, `GET /courses/{course}/discussion_topics` | Supplement assignment-backed coursework with student-visible quiz and discussion metadata |
 | `GET /courses/{course}/assignments/{id}?include[]=submission` | Refresh an imminent or changed assignment |
 | `GET /planner/items` with start and end dates | Discover quizzes, discussions, to-dos and events across a rolling window |
 | `GET /files/{id}` | Resolve an authorized referenced document and discard transient download links |
 
-**CV-02 · Inventory.** Fetch selected courses on connection. Supplement the [assignment inventory](https://developerdocs.instructure.com/services/canvas/resources/assignments) with [Planner items](https://developerdocs.instructure.com/services/canvas/resources/planner) from 14 days ago through 90 days ahead. Join by assignment ID where available and retain alternate source IDs. Never merge by title alone. Treat announcements and calendar events as informational until explicitly converted.
+**CV-02 · Inventory.** Fetch selected courses on connection. In the personal preview, supplement assignments with course quiz and discussion endpoints; production additionally uses the rolling Planner feed. Supplement the [assignment inventory](https://developerdocs.instructure.com/services/canvas/resources/assignments) with [Planner items](https://developerdocs.instructure.com/services/canvas/resources/planner) from 14 days ago through 90 days ahead. Join by assignment ID where available and retain alternate source IDs. Never merge by title alone. Treat announcements and calendar events as informational until explicitly converted.
 
 **CV-03 · Correctness.** Preserve due, unlock and lock instants, accessible rubric, required formats, submission method, deep link and the student’s submission state. Do not convert missing status into completed work. Submitted or excused items stop future booking. Offer cleanup of unchanged future app events. Keep study history and require review on reopening.
 
@@ -176,11 +177,11 @@ Replan on edits, newly busy time, missed sessions, completed steps or revised es
 
 # 8  Scalable architecture
 
-Start with one modular Spring Boot codebase and separate API and worker processes. Keep scheduling and estimation pure and testable without a network. Split worker pools when a slow queue affects another feature. This lets one developer ship a complete product while retaining independent scaling for expensive jobs.
+Start with one modular Python/FastAPI codebase and separate API and worker processes. Keep API replicas stateless and independent of session affinity. Supabase Auth issues access tokens; the API verifies them using cached public keys and derives ownership from the token. Keep scheduling and estimation pure and testable without a network. Split worker pools when a slow queue affects another feature. This lets one developer ship a complete product while retaining independent scaling for expensive jobs.
 
 ```mermaid
 flowchart TD
-  M["iOS"] --> A["Spring Boot API"]
+  M["iOS"] --> A["FastAPI API"]
   W["Next.js on Vercel"] --> A
   A --> D[("PostgreSQL and outbox")]
   T["Scheduled dispatcher"] --> D
@@ -200,12 +201,12 @@ flowchart TD
 | - | - |
 | Client | Swift and SwiftUI for iOS. Next.js and TypeScript for web. Both clients use the shared OpenAPI contracts. Adapt desktop grid, secure storage, notifications and deep links per platform. |
 | Identity | Managed OpenID Connect provider such as Supabase Auth. One internal student identity across devices with separate school and calendar grants. |
-| API | Spring Boot, Spring Security, OpenAPI, Flyway and PostgreSQL. Own authorization, preferences, previews, commands, optimistic locking and OAuth callbacks. |
-| Workers | Canvas sync and document parsing, model adapter, Java scheduling library, provider reconciliation and reminders. Keep credentials out of the model. |
-| Storage | Azure Database for PostgreSQL Flexible Server for records and transactions. Private Blob Storage for temporary handouts. Key Vault for secrets. |
+| API | FastAPI, Supabase JWT verification, OpenAPI, Alembic and Supabase PostgreSQL. Own authorization, preferences, previews, commands, optimistic locking and OAuth callbacks. |
+| Workers | Canvas sync and document parsing, model adapter, Python scheduling library, provider reconciliation and reminders. Keep credentials out of the model. |
+| Storage | Supabase PostgreSQL for records and transactions. Private Supabase Storage for temporary handouts. Key Vault for secrets. |
 | Runtime | Azure Container Apps and Service Bus. Deploy API, worker, scheduled dispatcher and migration commands from one pinned image. Use managed identities, OpenTelemetry and Application Insights. |
 
-Keep `apps/client`, `backend`, `packages/api-client`, `infra`, `fixtures` and `docs` in one repository. Generate client bindings from OpenAPI in CI. Define adapters for course sources, document extraction, plan generation, availability and event writes.
+Keep `apps`, `services`, `packages`, `infra`, `fixtures` and `docs` in one repository. Generate client bindings from OpenAPI in CI. Define adapters for course sources, document extraction, plan generation, availability and event writes.
 
 **Background jobs.** Write domain changes and outbox messages together. A scheduled dispatcher claims rows with leases and publishes to queues. Include operation ID, owner, resource ID, revision, attempt and trace ID only. Deduplicate in a consumer inbox. Reject stale versions. Serialize each student’s plan changes. Retry transient failures up to five times with jitter and provider retry guidance. Park exhausted jobs for inspected replay.
 
@@ -220,12 +221,12 @@ pace/
 │   ├── android/             # Future Android client
 │   └── web/                 # Next.js and TypeScript
 ├── services/
-│   ├── api/                 # Spring Boot API
+│   ├── api/                 # FastAPI API
 │   └── worker/              # AI processing and background jobs
 ├── packages/
 │   ├── contracts/           # OpenAPI specifications shared by the API and clients
 │   ├── scheduler/           # Deterministic scheduling algorithms
-│   └── database/            # PostgreSQL schemas and Flyway migrations
+│   └── database/            # PostgreSQL schemas and Alembic migrations
 ├── infra/                   # Deployment and infrastructure
 ├── docs/                    # Architecture and product documentation
 ├── .github/                 # CI/CD workflows
@@ -281,6 +282,8 @@ Prefix routes with `/v1`. Derive ownership from the authenticated principal. Req
 
 | Routes | Result |
 | - | - |
+| `GET /me` | Verified Supabase user ID and email; authentication required |
+| `GET /canvas/personal`, `POST /canvas/personal` | Private personal-token preview only; discover courses and read a coursework snapshot. Disabled in shared deployments. |
 | `POST /connections/{provider}/start` and `GET /oauth/{provider}/callback` | Begin consent and return to the originating client |
 | `POST /connections/{id}/sync` and `GET /operations/{id}` | Coalesce refreshes and expose progress or partial failures |
 | `GET /tasks`, `POST /tasks` and `GET /tasks/{id}` | Filtered inbox, manual task and details with source evidence |
@@ -366,9 +369,9 @@ Allow **11–13 development weeks to pilot** and **13–17 to public release** i
 
 2. **Register apps.** Reserve the web and API domains and the iOS bundle ID. Configure iOS Universal Links, authentication, calendar scopes and school callbacks. Use a short-lived handoff code to return to the iOS app. Keep tokens out of redirects and client builds.
 
-3. **Provision infrastructure.** Use Bicep for Azure networking, private DNS, Container Registry, Container Apps, Key Vault, PostgreSQL, private Blob Storage, Service Bus with dead-letter queues, monitoring and budgets. Choose a region after campus review. Grant managed identities only necessary access.
+3. **Provision infrastructure.** Use Bicep for Azure networking, private DNS, Container Registry, Container Apps, Key Vault, Service Bus with dead-letter queues, monitoring and budgets. Choose a region after campus review. Grant managed identities only necessary access. Configure separate Supabase projects for the database, Auth and private Storage in each environment.
 
-4. **Prepare storage.** Run additive Flyway migrations once as a job. Enable required database extensions, tenant policies, lifecycle cleanup and backups. Test an isolated [point-in-time restore](https://learn.microsoft.com/en-us/azure/postgresql/backup-restore/concepts-backup-restore).
+4. **Prepare storage.** Run additive Alembic migrations once as a job. Enable required database extensions, tenant policies, lifecycle cleanup and backups. Test an isolated [point-in-time restore](https://supabase.com/docs/guides/platform/backups).
 
 5. **Build and promote.** GitHub Actions runs type checks, unit and integration suites, API contract checks and dependency and image scans. Push the backend image to Azure Container Registry. Promote the same digest through staging and production using federated deployment credentials.
 

@@ -236,6 +236,7 @@ struct InboxView: View {
         } else if let minutes = assignment.estimatedTotal, minutes > 0 {
             parts.append("\(minutes) min")
         }
+        if let kind = assignment.canvasKind { parts.append(kind.capitalized) }
         if let status = assignment.canvasSubmissionStatus { parts.append("Canvas: \(status)") }
         return parts.joined(separator: " · ")
     }

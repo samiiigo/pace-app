@@ -8,15 +8,25 @@ Open `apps/ios/Pace.xcodeproj` in Xcode, select the Pace scheme and an iOS 17 or
 
 For the Next.js client, run `npm ci` and `npm run dev` from `apps/web`.
 
+The centralized FastAPI service is in [services/api](services/api/README.md). It validates Supabase Auth access tokens for iOS, web and future Android clients. Run it separately on port 8000. The planner clients currently remain local prototypes. Their personal Canvas preview uses the same centralized API, but Canvas credentials are independent of Pace sign-in.
+
 ## Repository layout
 
 Consult the [architecture plan](<docs/Pace - Canvas Study Planner Requirements and Deployment Plan.md#repository-layout>) before adding directories. Create each directory when its first implementation file is needed.
 
 ### Personal Canvas testing
 
-In the web client, choose **Import with a personal API key** during setup or under **Settings → Canvas & Outlook**. Use your own access token with `canvas.txstate.edu` or your school's `*.instructure.com` host. Pace reads the selected courses' assignments into this browser's Inbox. The token is used during import and never saved by Pace.
+Run the [FastAPI service](services/api/README.md) on port 8000 and enable
+`PACE_PERSONAL_CANVAS_IMPORT=1` in its local ignored `.env`. Keep the flag off
+on public/shared deployments. In web setup or **Settings → Canvas & Outlook**,
+choose **Import Canvas coursework**. Use your own Texas State Canvas access token
+and select active courses. Refresh with the same account when coursework changes.
+Pace imports instructions, deadlines, assignments, quizzes, discussions and
+submission status into the existing Inbox, while retaining local study work.
+The token is never saved; enter it again on refresh.
 
-The importer is enabled in development. For a single-user production preview, set `PACE_PERSONAL_CANVAS_IMPORT=1` on the server. Canvas requires OAuth for shared deployments.
+See the [Canvas integration guide](docs/canvas-integration.md) for setup,
+supported features, limits and how to obtain a scoped OAuth developer key from IT.
 
 ### Web planner
 
@@ -38,11 +48,18 @@ The local plan lives in a protected JSON file in Application Support. On first l
 
 ### iOS personal import preview
 
-For single-user testing, run the web development server and add `PACE_API_BASE_URL=http://127.0.0.1:3000` under **Product → Scheme → Edit Scheme → Run → Arguments → Environment Variables** in Xcode for the iOS simulator. Use the port printed by Next.js. On a device use your own trusted HTTPS server. Set the base URL only, without `/api/canvas`. Keep credentials out of scheme files.
+Run FastAPI locally on port 8000. With the Debug iOS simulator, open
+**Settings → Canvas & Outlook → Import Canvas coursework**. The simulator
+defaults to the local API. To override, add `PACE_API_BASE_URL` under
+**Product → Scheme → Edit Scheme → Run → Arguments → Environment Variables**
+with the trusted API base origin only. A physical device requires a trusted HTTPS
+server. Keep credentials out of scheme files.
 
-In a Debug build, open **Settings → Canvas & Outlook → Import Canvas assignments**. The client sends the site and token to the configured server to load courses, then sends the selected course IDs to the same endpoint. Imports update matching IDs and retain local progress, edits and schedules. Missing assignments are kept. Use one account per local workspace. This is a one-time import with no background refresh or calendar writes.
-
-Release builds omit the token flow. Production integration still requires the authenticated Pace API, account-scoped storage, OAuth, revision handling and synchronization described in the architecture plan. The personal preview does not implement those services.
+Refresh with the same Canvas account to update source data without losing
+estimates, steps, sessions or recorded effort. For the preview, imported data
+remains on the device; credentials are not stored. Release builds omit the token
+flow. Institution-approved OAuth, account-scoped storage and background
+synchronization are future work.
 
 ### iOS backend integration points
 

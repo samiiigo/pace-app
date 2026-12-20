@@ -2,8 +2,8 @@ import Foundation
 
 struct InboxAssignment: Identifiable, Codable {
     let id: String
-    let title: String
-    let course: String
+    var title: String
+    var course: String
     var dueAt: Date? = nil
     var instructions: String? = nil
     var steps: [String]? = nil
@@ -12,6 +12,8 @@ struct InboxAssignment: Identifiable, Codable {
     var scheduleStatus: ScheduleStatus? = nil
     var reviewReason: String? = nil
     var canvasSubmissionStatus: String? = nil
+    var canvasKind: String? = nil
+    var canvasSourceIds: [String]? = nil
     var canvasURL: URL? = nil
     var estimate: Estimate? = nil
     var actionSteps: [Step]? = nil
@@ -57,7 +59,7 @@ struct InboxAssignment: Identifiable, Codable {
     private enum CodingKeys: String, CodingKey {
         case id, title, course, dueAt, instructions, steps, estimatedMinutes, unscheduledMinutes
         case scheduleStatus, reviewReason, canvasSubmissionStatus, isCompleted
-        case canvasURL, estimate, actionSteps, deliverables
+        case canvasURL, canvasKind, canvasSourceIds, estimate, actionSteps, deliverables
     }
 
     init(id: String, title: String, course: String) {
@@ -81,6 +83,8 @@ struct InboxAssignment: Identifiable, Codable {
         reviewReason = try values.decodeIfPresent(String.self, forKey: .reviewReason)
         canvasSubmissionStatus = try values.decodeIfPresent(String.self, forKey: .canvasSubmissionStatus)
         canvasURL = try values.decodeIfPresent(URL.self, forKey: .canvasURL)
+        canvasKind = try values.decodeIfPresent(String.self, forKey: .canvasKind)
+        canvasSourceIds = try values.decodeIfPresent([String].self, forKey: .canvasSourceIds)
         estimate = try values.decodeIfPresent(Estimate.self, forKey: .estimate)
         actionSteps = try values.decodeIfPresent([Step].self, forKey: .actionSteps)
         deliverables = try values.decodeIfPresent([Deliverable].self, forKey: .deliverables)
