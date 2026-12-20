@@ -1,8 +1,13 @@
 """Runtime configuration; no user sessions or secrets in source."""
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 from urllib.parse import urlsplit
+
+from dotenv import dotenv_values
+
+from cryptography.fernet import Fernet
 
 
 @dataclass(frozen=True)
@@ -13,7 +18,14 @@ class Settings:
     canvas_personal_enabled: bool = False
     canvas_hosts: tuple[str, ...] = ("canvas.txstate.edu",)
 
+    canvas_connection_key: str = field(default="", repr=False)
+
     def __post_init__(self) -> None:
+        if self.canvas_connection_key:
+            try:
+                Fernet(self.canvas_connection_key.encode())
+            except (ValueError, TypeError):
+                raise ValueError("PACE_CANVAS_CONNECTION_KEY must be a Fernet key") from None
         url = urlsplit(self.supabase_url)
         if (
             url.scheme != "https" or not url.hostname
@@ -42,9 +54,15 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
+        connection_key = os.environ.get("PACE_CANVAS_CONNECTION_KEY", "").strip()
+        # Uvicorn's reload parent may predate a newly generated local key.
+        if not connection_key and os.environ.get("PACE_PERSONAL_CANVAS_IMPORT") == "1":
+            local_env = Path(__file__).resolve().parents[1] / ".env"
+            connection_key = (dotenv_values(local_env).get("PACE_CANVAS_CONNECTION_KEY") or "").strip()
         return cls(
             supabase_url=os.environ.get("SUPABASE_URL", "").strip(),
             publishable_key=os.environ.get("SUPABASE_PUBLISHABLE_KEY", "").strip(),
+            canvas_connection_key=connection_key,
             canvas_personal_enabled=os.environ.get("PACE_PERSONAL_CANVAS_IMPORT", "0") == "1",
             canvas_hosts=tuple(
                 host.strip().lower()

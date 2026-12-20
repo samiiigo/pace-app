@@ -44,7 +44,19 @@ In the ignored `services/api/.env`, set:
 PACE_PERSONAL_CANVAS_IMPORT=1
 PACE_CANVAS_HOSTS=canvas.txstate.edu
 PACE_CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+PACE_CANVAS_CONNECTION_KEY=<generated Fernet key>
 ```
+
+Generate the connection encryption key **once** using the activated Python
+environment (never use a Canvas token as this key):
+
+```sh
+python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
+```
+
+Copy the result into the ignored `.env`. Keep this key stable across API restarts
+and private preview replicas. Changing it invalidates remembered connections.
+Do not put it in the web client, Git or logs.
 
 Keep the existing Supabase project configuration in that file. No Supabase
 service-role key or Canvas token is needed to start the backend. Leave the
@@ -55,11 +67,14 @@ uvicorn pace_api.main:create_app --factory --env-file .env --reload
 ```
 
 - **Web:** in another terminal, run `cd apps/web && npm ci && npm run dev`.
-  Development defaults to `http://127.0.0.1:8000`. To override, copy
+  Development defaults to FastAPI on port 8000, using the same loopback hostname
+  as the web page. To override, copy
   `apps/web/.env.example` to `.env.local` in that directory and set
   `NEXT_PUBLIC_PACE_API_BASE_URL` to the trusted Pace API origin. If Next.js
   uses a different web port, add its exact origin to the backend's CORS list.
-  In setup or **Settings → Canvas & Outlook**, open **Import Canvas coursework**.
+  In setup or **Settings → Canvas & Outlook**, choose **Connect Canvas**.
+  The web app and API must be same-site (e.g. localhost on both ports, or
+  private HTTPS subdomains of the same domain) for the Strict cookie.
 - **iOS:** run the Debug scheme. For the simulator, use
   `PACE_API_BASE_URL=http://127.0.0.1:8000` (the default when a custom URL is not
   supplied). To override, go to **Product → Scheme → Edit Scheme → Run →
@@ -68,11 +83,21 @@ uvicorn pace_api.main:create_app --factory --env-file .env --reload
   open **Import Canvas coursework**.
 - Enter your school host and token, load courses, check the authenticated account
   name, select up to 100 active student courses, and import.
-- Later, open **Refresh Canvas coursework**, enter your current token, and load
-  courses again. Previously selected active courses are preselected. Adjust the
-  selection and refresh. If an expired token is rejected, generate a replacement
-  for the same account and retry. Never switch accounts within an existing
-  imported workspace; export then reset if you need a different account.
+- **Web:** after the first successful import, Pace remembers your token for up
+  to 90 days in an encrypted, HttpOnly, SameSite=Strict cookie, Secure over
+  HTTPS. Every full page reload fetches a new snapshot of selected courses from
+  Canvas; saved coursework stays visible while the request runs. New active
+  courses are discovered during sync. Use **Manage courses** to add or remove
+  selected courses without entering a token. Deselected course assignments and
+  sessions are hidden, not deleted. **Sync now** triggers the
+  same sync immediately. Use **Reconnect Canvas** when a token
+  expires, is revoked, or the cookie is missing. Existing imports from before
+  this feature need one reconnection. **Connection settings → Remove Canvas import** forgets the saved
+  connection and removes imported coursework from the local workspace; revoke
+  the Canvas token in Canvas if you no longer need it.
+- **iOS Debug:** the existing manual import continues to accept the token each
+  time. Never switch accounts within an existing imported workspace; export
+  then reset if you need a different account.
 
 ### API contract
 
@@ -81,6 +106,8 @@ uvicorn pace_api.main:create_app --factory --env-file .env --reload
 | GET | `/v1/canvas/personal` | Whether personal testing is enabled |
 | POST | `/v1/canvas/personal` | `site`, `token`, optional `expectedAccountId`: verified Canvas account and active courses |
 | POST | `/v1/canvas/personal` | Same fields plus `courseIds` and `expectedAccountId`: normalized coursework snapshot |
+| POST | `/v1/canvas/personal` | With `remember: true` on successful web import, set the encrypted cookie; later omit `token` and supply the original host/account ID |
+| POST | `/v1/canvas/personal/disconnect` | Clear the browser connection cookie (approved web origin only) |
 
 Course and account IDs are strings so large Canvas identifiers remain exact on
 web and iOS. Every sync checks the token's own account and its currently active
@@ -88,7 +115,7 @@ courses. Assignment-backed quizzes/discussions use the original assignment IDs;
 standalone items have a distinct kind-specific ID. Source aliases connect items
 that become graded without moving their local plan. Clients never merge by title.
 
-A completed import returns `host`, `accountId`, `courseIds`, `importedAt`,
+A completed import returns `host`, `accountId`, `courseIds`, `courses`, `importedAt`,
 `assignments` and `warnings`. Each coursework entry contains title, course,
 course ID, kind, student-specific due date (or null), plain-text instructions
 (or null if unavailable), Canvas URL, official submission status, submitted flag,
@@ -97,7 +124,10 @@ Existing local estimates, steps, edits, sessions, timers, pins and completion
 are not overwritten by source refresh. Newly imported already-submitted,
 graded, excused or pending-review coursework starts as complete in Pace;
 subsequent Canvas state changes don't override the student's local completion.
-Missing items and courses are retained, never silently deleted.
+Missing items and courses are retained, never silently deleted. Automatic web
+sync sends `refreshExisting: true`, so courses that are no longer active do not
+block refreshing other selected courses. Newly discovered courses require opt-in
+through Manage courses.
 
 The integration obtains:
 
@@ -107,6 +137,11 @@ The integration obtains:
   requesting student's submission (including graded discussions and quizzes).
 - Classic quiz metadata and visible standalone quiz instructions, plus the
   student's own quiz submission status on non-assignment-backed quizzes.
+  If the course quiz-list endpoint responds with 403 or 404, Pace keeps
+  assignment-backed quizzes and supplements them using the student-visible
+  Planner feed for that course (180 days back and 90 days ahead). The fallback
+  may not include every standalone quiz; when submission metadata is absent,
+  Pace reports Status unavailable rather than guessing.
   New Quizzes are imported from their assignment records, where Canvas exposes
   them. No quiz questions, answers, peer submissions or discussion replies are read.
 - Discussion titles and prompts, including standalone ungraded discussions.
@@ -131,11 +166,17 @@ visible coursework with a warning and retains previously imported items.
 - Supabase Auth remains Pace's account identity provider. Personal preview
   authenticates **Canvas** with your personal token, not a Pace account.
 - The personal token is sent in an HTTPS JSON body (loopback HTTP only for local
-  testing), used as a bearer header upstream, and discarded after the request.
-  Neither FastAPI nor clients persist the token. Re-entry is deliberate.
+  testing) and used as a bearer header upstream. The private web preview stores
+  only a server-encrypted, authenticated cookie, bound to the approved web
+  origin and verified Canvas account/host. It is not accessible to JavaScript,
+  and neither the raw token nor encrypted cookie is in workspace exports or
+  localStorage. The cookie is not renewed on every sync. It is a browser-local
+  credential, not a Supabase account credential; iOS does not use this cookie.
 - Imported records, source identity and selected course IDs remain in the
-  existing on-device/browser planner. There is no cross-device sync, persistent
-  Canvas connection, automatic background refresh, or Canvas write access yet.
+  existing on-device/browser planner. The web reload refresh needs the API to
+  be running; offline or rate-limited refreshes keep previously saved work.
+  There is no cross-device sync, server-side background refresh while all
+  devices are closed, or Canvas write access yet.
 - The adapter is stateless, so API containers can scale independently; the
   private preview itself is not an internet-facing multi-user service.
 - Older imported workspaces have no recorded Canvas account ID; use your original
@@ -164,14 +205,14 @@ url:GET|/api/v1/courses
 url:GET|/api/v1/courses/:course_id/assignments
 url:GET|/api/v1/courses/:course_id/quizzes
 url:GET|/api/v1/courses/:course_id/quizzes/:quiz_id/submissions
+url:GET|/api/v1/planner/items
 url:GET|/api/v1/courses/:course_id/discussion_topics
 ```
 
 Ask IT to confirm which course content and submission metadata can be stored,
 retention/deletion requirements, whether AI processing is approved, and any
 pilot/security review requirements. No submission or grade modification scopes
-are needed. Later features such as file extraction or Planner sync require
-separate approved scopes.
+are needed. Later features such as file extraction require separate approved scopes.
 
 ### Planned implementation after approval
 
@@ -205,6 +246,8 @@ one-hour access tokens for modern OAuth keys and refresh-token renewal.
 - [Developer keys and scopes](https://developerdocs.instructure.com/services/canvas/oauth2/file.developer_keys)
 - [OAuth2 endpoints](https://developerdocs.instructure.com/services/canvas/oauth2/file.oauth_endpoints)
 - [Canvas assignments](https://developerdocs.instructure.com/services/canvas/resources/assignments)
+- [Canvas LMS REST API](https://developerdocs.instructure.com/services/canvas)
+- [Planner items](https://developerdocs.instructure.com/services/canvas/resources/planner)
 - [Classic quizzes](https://developerdocs.instructure.com/services/canvas/resources/quizzes)
 - [Quiz submissions](https://developerdocs.instructure.com/services/canvas/resources/quiz_submissions)
 - [Discussion topics](https://developerdocs.instructure.com/services/canvas/resources/discussion_topics)

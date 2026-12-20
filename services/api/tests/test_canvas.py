@@ -207,3 +207,182 @@ def test_optional_permissions_report_warning_and_core_failure_is_atomic():
 def test_untrusted_web_origin_is_rejected():
     with client(lambda _: pytest.fail("Unexpected Canvas request")) as api:
         assert api.post(URL, json=body(), headers={"Origin": "https://untrusted.example"}).status_code == 403
+
+
+@pytest.mark.parametrize("denied_status", [403, 404])
+def test_quiz_list_denial_uses_student_planner_without_duplicates(denied_status):
+    def handler(request):
+        path = request.url.path
+        if path.endswith("/quizzes"):
+            return httpx.Response(denied_status)
+        if path == "/api/v1/planner/items":
+            assert request.url.params["context_codes[]"] == f"course_{COURSE}"
+            assert request.url.params.get("start_date")
+            assert request.url.params.get("end_date")
+            return httpx.Response(200, json=[
+                {"course_id": COURSE, "plannable_type": "quiz", "plannable_id": 20,
+                 "plannable": {"id": 20, "assignment_id": 2, "title": "Graded quiz",
+                               "description": "<p>Quiz instructions</p>"},
+                 "submissions": {"submitted": False}},
+                {"course_id": COURSE, "plannable_type": "quiz", "plannable_id": "21",
+                 "plannable": {"id": 21, "title": "Practice quiz", "quiz_type": "practice_quiz",
+                               "due_at": "2026-12-22T12:00:00Z", "description": "<p>Practice</p>"},
+                 "submissions": {"submitted": True}},
+                {"course_id": COURSE, "plannable_type": "quiz", "plannable_id": 22,
+                 "plannable": {"id": 22, "title": "Undated survey", "quiz_type": "survey"},
+                 "plannable_date": "2026-12-22T12:00:00Z", "submissions": False,
+                 "planner_override": {"marked_complete": True}},
+                {"course_id": COURSE, "plannable_type": "quiz", "plannable_id": 23,
+                 "plannable": {"id": 23, "assignment_id": 99, "title": "Unavailable graded quiz"}},
+                {"course_id": "40", "plannable_type": "quiz", "plannable_id": 24,
+                 "plannable": {"id": 24, "title": "Other course"}},
+                {"course_id": COURSE, "plannable_type": "assignment", "plannable_id": 25,
+                 "plannable": {"id": 25, "title": "Not a quiz"}},
+                {"course_id": COURSE, "plannable_type": "quiz", "plannable_id": 26,
+                 "plannable": {"id": 26, "title": "Hidden quiz", "published": False}},
+            ])
+        return mock_canvas(request)
+
+    with client(handler) as api:
+        response = api.post(URL, json=sync_body())
+        assert response.status_code == 200, response.text
+        data = response.json()
+        prefix = f"{HOST}:{COURSE}:"
+        items = {item["id"]: item for item in data["assignments"]}
+        assert len(items) == 7
+        assert items[prefix + "2"]["submissionStatus"] == "graded"
+        assert items[prefix + "2"]["instructions"] == "Quiz instructions"
+        assert items[prefix + "quiz:21"]["submissionStatus"] == "submitted"
+        assert items[prefix + "quiz:21"]["dueAt"] == "2026-12-22T12:00:00Z"
+        assert items[prefix + "quiz:22"]["submissionStatus"] == "unknown"
+        assert items[prefix + "quiz:22"]["dueAt"] is None
+        assert len(data["warnings"]) == 1
+        assert "2 additional from Planner" in data["warnings"][0]
+
+
+def test_both_quiz_and_planner_denied_keeps_assignment_backed_quizzes():
+    def handler(request):
+        if request.url.path.endswith("/quizzes") or request.url.path == "/api/v1/planner/items":
+            return httpx.Response(403)
+        return mock_canvas(request)
+
+    with client(handler) as api:
+        response = api.post(URL, json=sync_body())
+        assert response.status_code == 200
+        data = response.json()
+        quizzes = [item for item in data["assignments"] if item["kind"] == "quiz"]
+        assert len(quizzes) == 2
+        assert "Planner also unavailable" in data["warnings"][0]
+        assert "2 assignment-backed quizzes" in data["warnings"][0]
+
+
+def test_planner_expired_token_is_not_hidden_by_fallback():
+    def handler(request):
+        if request.url.path.endswith("/quizzes"):
+            return httpx.Response(403)
+        if request.url.path == "/api/v1/planner/items":
+            return httpx.Response(401)
+        return mock_canvas(request)
+
+    with client(handler) as api:
+        response = api.post(URL, json=sync_body())
+        assert response.status_code == 401
+        assert response.json()["code"] == "CANVAS_TOKEN_INVALID"
+
+
+def remembered_config(key=None):
+    from cryptography.fernet import Fernet
+    return Settings("https://test.supabase.co",
+                    cors_origins=("http://localhost:3000", "http://localhost:3001"),
+                    canvas_personal_enabled=True,
+                    canvas_connection_key=key or Fernet.generate_key().decode())
+
+
+def test_remembered_connection_refreshes_new_items_without_token():
+    from pace_api.canvas.routes import COOKIE
+    posted = False
+
+    def changing_canvas(request):
+        response = mock_canvas(request)
+        if posted and request.url.path == f"/api/v1/courses/{COURSE}/assignments":
+            items = response.json()
+            items.append({"id": 99, "name": "Newly posted homework", "description": "<p>New work</p>"})
+            return httpx.Response(200, json=items)
+        return response
+
+    config = remembered_config()
+    headers = {"Origin": "http://localhost:3000"}
+    with client(changing_canvas, config) as api:
+        discovery = api.post(URL, json=body(), headers=headers)
+        assert "set-cookie" not in discovery.headers
+        initial = api.post(URL, json=sync_body(remember=True), headers=headers)
+        assert initial.status_code == 200
+        assert len(initial.json()["assignments"]) == 6
+        cookie = initial.headers["set-cookie"]
+        assert "HttpOnly" in cookie and "SameSite=strict" in cookie
+        assert "Max-Age=" in cookie and ("Path=" + URL) in cookie
+        assert TOKEN not in cookie and TOKEN not in initial.text
+        encrypted = api.cookies.get(COOKIE)
+
+    # A new API replica can use the same encrypted cookie and server key.
+    posted = True
+    with client(changing_canvas, config) as api:
+        api.cookies.set(COOKIE, encrypted)
+        request = {"site": HOST, "expectedAccountId": USER, "courseIds": [COURSE], "refreshExisting": True}
+        refreshed = api.post(URL, json=request, headers=headers)
+        assert refreshed.status_code == 200, refreshed.text
+        assert len(refreshed.json()["assignments"]) == 7
+        assert any(item["title"] == "Newly posted homework" for item in refreshed.json()["assignments"])
+        assert "set-cookie" not in refreshed.headers
+        courses = api.post(URL, json={"site": HOST, "expectedAccountId": USER}, headers=headers)
+        assert courses.status_code == 200
+        assert [course["id"] for course in courses.json()["courses"]] == [COURSE, "40"]
+        for origin in ("http://localhost:3001", "https://evil.example"):
+            assert api.post(URL, json=request, headers={"Origin": origin}).status_code in (401, 403)
+        assert api.post(URL, json=request).status_code == 401
+        assert api.post(URL, json={**request, "expectedAccountId": "99"}, headers=headers).status_code == 401
+
+
+def test_remembered_connection_disconnect_expire_and_invalid_cookie():
+    from pace_api.canvas.routes import COOKIE
+    config = remembered_config()
+    headers = {"Origin": "http://localhost:3000"}
+    request = {"site": HOST, "expectedAccountId": USER, "courseIds": [COURSE]}
+    with client(config=config) as api:
+        assert api.post(URL, json=sync_body(remember=True), headers=headers).status_code == 200
+        assert api.post(URL, json=request, headers=headers).status_code == 200
+        assert api.post(URL + "/disconnect").status_code == 403
+        assert api.post(URL + "/disconnect", headers=headers).status_code == 200
+        assert api.post(URL, json=request, headers=headers).json()["code"] == "CANVAS_RECONNECT_REQUIRED"
+        api.cookies.set(COOKIE, "invalid")
+        assert api.post(URL, json=request, headers=headers).status_code == 401
+    with client(config=CONFIG) as api:
+        for payload in (request, sync_body(remember=True)):
+            unavailable = api.post(URL, json=payload, headers=headers)
+            assert unavailable.status_code == 503
+            assert unavailable.json()["code"] == "CANVAS_REMEMBER_UNAVAILABLE"
+
+
+def test_saved_token_expiration_and_selected_courses_changes():
+    expired = False
+
+    def changing_canvas(request):
+        if expired:
+            return httpx.Response(401)
+        return mock_canvas(request)
+
+    headers = {"Origin": "http://localhost:3000"}
+    with client(changing_canvas, remembered_config()) as api:
+        assert api.post(URL, json=sync_body(remember=True), headers=headers).status_code == 200
+        request = {"site": HOST, "expectedAccountId": USER, "courseIds": [COURSE, "99"], "refreshExisting": True}
+        result = api.post(URL, json=request, headers=headers)
+        assert result.status_code == 200
+        assert result.json()["courseIds"] == [COURSE, "99"]
+        assert len(result.json()["courses"]) == 2
+        assert len(result.json()["assignments"]) == 6
+        assert result.json()["warnings"]
+        assert api.post(URL, json={**request, "refreshExisting": False}, headers=headers).status_code == 409
+        expired = True
+        result = api.post(URL, json=request, headers=headers)
+        assert result.status_code == 401
+        assert result.json()["code"] == "CANVAS_TOKEN_INVALID"

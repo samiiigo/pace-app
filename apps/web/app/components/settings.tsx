@@ -3,7 +3,8 @@ import type { Workspace } from "../planner";
 import { Icon } from "./icons";
 import { cleanProfile, PlanningEditor, ProfileFields } from "./preferences";
 import { ImportForm } from "./setup";
-import { Group } from "./ui";
+import { Group, Modal } from "./ui";
+import { useWorkspace } from "./workspace";
 
 export type SettingsScreenName = "Profile & account" | "Canvas & Outlook" | "Study preferences" | "Study reminders";
 
@@ -18,6 +19,8 @@ type SettingsProps = { workspace: Workspace; update: (change: Partial<Workspace>
 export function SettingsScreen({ workspace, update, open, activity }: SettingsProps & {
   open: (screen: SettingsScreenName) => void; activity: () => void;
 }) {
+  const { canvasSync } = useWorkspace();
+  const connected = !!workspace.import && canvasSync.status === "success";
   function exportWorkspace() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(workspace, null, 2)], { type: "application/json" }));
     const link = document.createElement("a");
@@ -39,8 +42,9 @@ export function SettingsScreen({ workspace, update, open, activity }: SettingsPr
         </label>
       </Group>
       <Group title="Connections">
-        <SettingLink title="Canvas LMS" detail={workspace.import ? "Imported · Read-only" : "Manual entry · Import available"} connected={!!workspace.import} open={() => open("Canvas & Outlook")} />
-        <SettingLink title="Outlook Calendar" detail="Awaiting configuration" open={() => open("Canvas & Outlook")} />
+        <SettingLink title="Canvas LMS" detail={!workspace.import ? "Connect Canvas" : canvasSync.status === "reconnect" ? "Reconnect required" :
+          canvasSync.status === "error" ? "Sync paused" : connected ? "Connected" : "Checking connection…"} connected={connected} open={() => open("Canvas & Outlook")} />
+        <SettingLink title="Outlook Calendar" detail="Unavailable" open={() => open("Canvas & Outlook")} />
       </Group>
       <Group title="Planning & automation">
         <SettingLink title="Study hours & breaks" detail={`${preferences.study ? `${preferences.study.start}–${preferences.study.end}` : "Flexible hours"} · ${preferences.cap}m daily cap`} open={() => open("Study preferences")} />
@@ -62,13 +66,32 @@ export function SettingsScreen({ workspace, update, open, activity }: SettingsPr
 }
 
 export function SettingsDetail({ screen, workspace, update, back, reset, onImport, removeImport }: SettingsProps & {
-  screen: SettingsScreenName; back: () => void; reset: () => void;
-  onImport: (value: NonNullable<import("../setup-data").SetupData["canvas"]>) => void; removeImport: () => void;
+  screen: SettingsScreenName; back: () => void; reset: () => Promise<void>;
+  onImport: (value: NonNullable<import("../setup-data").SetupData["canvas"]>) => void; removeImport: () => Promise<void>;
 }) {
   const [profile, setProfile] = useState(workspace.profile);
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState<"courses" | "reconnect" | null>(null);
+  const { canvasSync, refreshCanvas } = useWorkspace();
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
+
+  const source = workspace.import;
+  const syncing = canvasSync.status === "syncing";
+  const reconnect = canvasSync.status === "reconnect";
+  const failed = canvasSync.status === "error";
+  const count = source?.courseIds?.length;
+  const warnings = source?.warnings ?? [];
+  const quizOnly = warnings.every(w => /quiz list unavailable|quizzes: canvas does not allow access/i.test(w));
+  const syncedAt = source && new Date(source.importedAt);
+  const lastSync = syncedAt?.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+  async function perform(action: () => Promise<void>) {
+    setPending(true);
+    setNotice("");
+    try { await action(); }
+    catch (error) { setNotice(error instanceof Error ? error.message : "Couldn’t finish. Try again."); }
+    finally { setPending(false); }
+  }
 
   async function setReminders(enabled: boolean) {
     update({ reminders: enabled });
@@ -95,22 +118,68 @@ export function SettingsDetail({ screen, workspace, update, back, reset, onImpor
       </form>
       <Group title="Workspace">
         <div className="settings-row muted">This workspace is stored in this browser.</div>
-        <button className="settings-row destructive" onClick={() => {
-          if (window.confirm("Erase this workspace and its assignments, sessions, and study history?")) reset();
+        <button className="settings-row destructive" disabled={pending} onClick={() => {
+          if (window.confirm("Erase this workspace and its assignments, sessions, and study history?")) void perform(reset);
         }}>Erase local workspace</button>
       </Group>
     </>}
-    {screen === "Canvas & Outlook" && <Group title="Sources">
-      <div className="settings-row"><span>Canvas LMS<small className="muted settings-detail">{workspace.import?.host ?? "Manual entry"}</small></span></div>
-      <button className="settings-row accent" aria-expanded={importing} onClick={() => setImporting(!importing)}>{workspace.import ? "Refresh Canvas coursework" : "Import Canvas coursework"}<Icon name="download" width={18} /></button>
-      {importing && <ImportForm connection={workspace.import} onFinish={data => { onImport(data); setImporting(false); setNotice(`Canvas refresh complete: ${data.assignments.length} items read.`); }} />}
-      {workspace.import && <p className="settings-row muted">Last successful import: {new Date(workspace.import.importedAt).toLocaleString()}</p>}
-      {workspace.import?.warnings?.map(warning => <p className="settings-row warning" key={warning}>{warning}</p>)}
-      {workspace.import && <button className="settings-row destructive" onClick={() => {
-        if (window.confirm("Remove Canvas coursework and its scheduled sessions from this workspace?")) { removeImport(); setNotice(""); }
-      }}>Remove Canvas import</button>}
-      <div className="settings-row"><span>Outlook Calendar<small className="muted settings-detail">Calendar connection awaits configuration.</small></span></div>
-    </Group>}
+    {screen === "Canvas & Outlook" && <div className="connections">
+      <section className="group provider" aria-label="Canvas">
+        <header className="provider-header">
+          <div className="provider-name">
+            <span className="provider-icon"><Icon name="school" /></span>
+            <div><h2>Canvas</h2><p className="muted small">{source?.host ?? "Assignments, quizzes and discussions"}</p></div>
+          </div>
+          {source && <span role="status" className={`badge ${syncing ? "neutral" : reconnect || failed ? "warning-badge" : "green"}`}>
+            {syncing ? "Syncing…" : reconnect ? "Sync paused" : failed ? "Sync failed" : "Connected"}
+          </span>}
+        </header>
+        {source && <p className="provider-meta muted">
+          {count !== undefined && <span>{count} {count === 1 ? "course" : "courses"} selected</span>}
+          <span>Last synced <time dateTime={source.importedAt}>{lastSync}</time></span>
+        </p>}
+        {reconnect && <p className="provider-message" role="alert">Reconnect to resume automatic updates. Your coursework and study plan are saved.</p>}
+        {failed && <p className="provider-message" role="alert">{canvasSync.message}</p>}
+        <div className="provider-actions">
+          {!source || reconnect
+            ? <button className="primary-button" disabled={pending} onClick={() => setImporting(source ? "reconnect" : "courses")}>
+              {source ? "Reconnect Canvas" : "Connect Canvas"}</button>
+            : <>
+              <button className={failed ? "secondary-button" : "primary-button"} disabled={pending || syncing} onClick={() => setImporting("courses")}>Manage courses</button>
+              <button className={failed ? "primary-button" : "secondary-button"} disabled={pending || syncing} onClick={() => void refreshCanvas()}>
+                <Icon name="refresh" width={17} />{syncing ? "Syncing…" : failed ? "Retry sync" : "Sync now"}</button>
+            </>}
+        </div>
+        {warnings.length > 0 && <details className="provider-details">
+          <summary><Icon name="alert" width={17} /><span>{quizOnly ? "Some quizzes may be missing" : "Some coursework may be missing"}</span>
+            <Icon name="chevron" width={16} /></summary>
+          <div className="provider-notes">
+            <p>{quizOnly ? "Canvas limited access to quiz lists. Check Canvas for any quizzes missing from Pace." : "Review the last sync for details."}</p>
+            <ul>{warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
+          </div>
+        </details>}
+        {source && <details className="provider-details">
+          <summary><Icon name="settings" width={17} /><span>Connection settings</span><Icon name="chevron" width={16} /></summary>
+          <div className="provider-options">
+            {!reconnect && <button className="text-button" disabled={pending || syncing} onClick={() => setImporting("reconnect")}>Change access token</button>}
+            <button className="text-button destructive" disabled={pending} onClick={() => {
+              if (window.confirm("Remove imported Canvas coursework, its scheduled sessions and the saved connection from this browser?")) void perform(removeImport);
+            }}>Remove Canvas import</button>
+          </div>
+        </details>}
+      </section>
+      <section className="group provider" aria-label="Outlook Calendar">
+        <header className="provider-header">
+          <div className="provider-name"><span className="provider-icon"><Icon name="calendar" /></span><h2>Outlook Calendar</h2></div>
+          <span className="muted small">Unavailable</span>
+        </header>
+      </section>
+      {importing && <Modal title={importing === "reconnect" ? (reconnect ? "Reconnect Canvas" : "Change access token") : source ? "Manage courses" : "Connect Canvas"}
+        onClose={() => setImporting(null)}>
+        <ImportForm connection={source} reconnect={importing === "reconnect"}
+          onFinish={data => { onImport(data); setImporting(null); setNotice(""); }} />
+      </Modal>}
+    </div>}
     {screen === "Study preferences" && <PlanningEditor value={workspace.preferences} save={preferences => { update({ preferences }); back(); }} />}
     {screen === "Study reminders" && <Group title="Study sessions">
       <label className="settings-row">Remind me before study sessions<input type="checkbox" checked={workspace.reminders}

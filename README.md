@@ -19,11 +19,15 @@ Consult the [architecture plan](<docs/Pace - Canvas Study Planner Requirements a
 Run the [FastAPI service](services/api/README.md) on port 8000 and enable
 `PACE_PERSONAL_CANVAS_IMPORT=1` in its local ignored `.env`. Keep the flag off
 on public/shared deployments. In web setup or **Settings → Canvas & Outlook**,
-choose **Import Canvas coursework**. Use your own Texas State Canvas access token
-and select active courses. Refresh with the same account when coursework changes.
+choose **Connect Canvas**. Use your own Texas State Canvas access token
+and select active courses. Web sync automatically refreshes each page reload.
 Pace imports instructions, deadlines, assignments, quizzes, discussions and
 submission status into the existing Inbox, while retaining local study work.
-The token is never saved; enter it again on refresh.
+Configure the API’s private `PACE_CANVAS_CONNECTION_KEY` as described in the
+integration guide to remember the web connection in an encrypted HttpOnly cookie.
+Use **Manage courses** to change selections or **Reconnect Canvas**
+to replace an expired token. Existing imports need one reconnection. The iOS
+Debug preview continues to use manual token entry.
 
 See the [Canvas integration guide](docs/canvas-integration.md) for setup,
 supported features, limits and how to obtain a scoped OAuth developer key from IT.

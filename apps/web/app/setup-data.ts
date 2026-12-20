@@ -23,6 +23,7 @@ export type CanvasConnection = {
   importedAt: string;
   accountId?: string;
   courseIds?: string[];
+  courses?: CanvasCourse[];
   warnings?: string[];
 };
 

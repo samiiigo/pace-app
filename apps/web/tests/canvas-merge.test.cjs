@@ -74,3 +74,24 @@ test("a standalone quiz becoming graded keeps its local identity and study sessi
   assert.equal(refreshed.sessions[0].assignmentId, quizId);
   assert.equal(refreshed.assignments[0].canvas.submissionStatus, "submitted");
 });
+
+test("new coursework appears on reload and deselected course progress is retained", () => {
+  const { selectedAssignments, activeSessions } = require("../.next/canvas-test/planner.js");
+  const workspace = importCanvas(newWorkspace(), snapshot);
+  workspace.assignments[0].estimate = 45;
+  workspace.sessions = [{ id: "study", assignmentId: id, start: 45, minutes: 30, done: false }];
+  const newItem = { ...item, id: host + ":101:2", title: "New assignment" };
+  const anotherCourse = { ...item, id: host + ":102:5", courseId: "102", course: "CS 102" };
+  const refreshed = importCanvas(workspace, { ...snapshot, assignments: [item, newItem] });
+  assert.equal(refreshed.assignments.length, 2);
+  assert.equal(refreshed.assignments[1].title, "New assignment");
+  assert.equal(refreshed.assignments[0].estimate, 45);
+  const selected = importCanvas(refreshed, { ...snapshot, courseIds: ["102"], assignments: [anotherCourse] });
+  assert.deepEqual(selectedAssignments(selected).map(a => a.id), [anotherCourse.id]);
+  assert.equal(activeSessions(selected).length, 0);
+  assert.equal(selected.assignments.length, 3);
+  const reselected = importCanvas(selected, { ...snapshot, assignments: [item, newItem] });
+  assert.equal(selectedAssignments(reselected).length, 2);
+  assert.equal(activeSessions(reselected).length, 1);
+  assert.equal(reselected.assignments[0].estimate, 45);
+});

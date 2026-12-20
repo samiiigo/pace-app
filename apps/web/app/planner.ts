@@ -108,6 +108,7 @@ export function importCanvas(workspace: Workspace, canvas: NonNullable<SetupData
     host: canvas.host, importedAt: canvas.importedAt,
     accountId: canvas.accountId ?? workspace.import?.accountId,
     courseIds: canvas.courseIds ?? workspace.import?.courseIds,
+    courses: canvas.courses ?? workspace.import?.courses,
     warnings: canvas.warnings,
   };
   return { ...workspace, assignments: [...assignments.values()], import: connection };
@@ -184,8 +185,18 @@ export function sessionTime(session: Session, zone: string) {
   return formatter.formatRange(session.start, endsAt(session));
 }
 
+export function selectedAssignments(workspace: Workspace) {
+  const selected = workspace.import?.courseIds;
+  if (!selected) return workspace.assignments;
+  return workspace.assignments.filter(item => {
+    if (!item.canvas) return true;
+    const courseId = item.canvas.courseId ?? item.id.split(":")[1];
+    return !courseId || selected.includes(courseId);
+  });
+}
+
 export function activeSessions(workspace: Workspace) {
-  const available = new Set(workspace.assignments.filter(item => !item.done).map(item => item.id));
+  const available = new Set(selectedAssignments(workspace).filter(item => !item.done).map(item => item.id));
   return workspace.sessions.filter(session => available.has(session.assignmentId)).sort((a, b) => a.start - b.start);
 }
 

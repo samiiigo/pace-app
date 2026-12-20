@@ -1,8 +1,12 @@
 """Personal preview HTTP boundary; future OAuth grants use the same adapter."""
 import asyncio
+import json
 import re
 from datetime import datetime, timezone
 from typing import Literal
+from urllib.parse import urlsplit
+
+from cryptography.fernet import Fernet, InvalidToken
 
 import httpx
 from fastapi import APIRouter, Request
@@ -18,14 +22,16 @@ from .coursework import course_items
 class PersonalImport(BaseModel):
     model_config = ConfigDict(extra="forbid")
     site: str = Field(min_length=1, max_length=300)
-    token: SecretStr = Field(min_length=1, max_length=512)
+    token: SecretStr | None = Field(default=None, min_length=1, max_length=512)
+    remember: bool = False
+    refreshExisting: bool = False
     courseIds: list[str] | None = Field(default=None, min_length=1, max_length=100)
     expectedAccountId: str | None = None
 
     @field_validator("token")
     @classmethod
     def valid_token(cls, token):
-        if not re.fullmatch(r"[\x21-\x7e]{1,512}", token.get_secret_value()):
+        if token is not None and not re.fullmatch(r"[\x21-\x7e]{1,512}", token.get_secret_value()):
             raise ValueError("Invalid Canvas token format")
         return token
 
@@ -82,6 +88,7 @@ class CanvasSnapshot(BaseModel):
     accountName: str
     courseIds: list[str]
     importedAt: str
+    courses: list[CanvasCourse]
     assignments: list[CanvasItem]
     warnings: list[str]
 
@@ -93,8 +100,27 @@ def reply(data: dict, status: int = 200, retry_after: int | None = None) -> JSON
     return JSONResponse(data, status_code=status, headers=headers)
 
 
+COOKIE = "pace_canvas_connection"
+COOKIE_PATH = "/v1/canvas/personal"
+CONNECTION_TTL = 90 * 24 * 60 * 60
+
+
 def create_canvas_router(config: Settings, transport: httpx.AsyncBaseTransport | None = None) -> APIRouter:
     router = APIRouter(prefix="/v1/canvas", tags=["canvas"])
+
+    cipher = Fernet(config.canvas_connection_key.encode()) if config.canvas_connection_key else None
+
+    def approved_web(request: Request) -> bool:
+        return request.headers.get("origin") in config.cors_origins
+
+    @router.post("/personal/disconnect")
+    async def disconnect(request: Request):
+        if not approved_web(request):
+            return reply({"error": "This web origin is not approved.", "code": "CANVAS_ORIGIN"}, 403)
+        response = reply({"disconnected": True})
+        response.delete_cookie(COOKIE, path=COOKIE_PATH, httponly=True, samesite="strict",
+                               secure=request.url.scheme == "https")
+        return response
 
     @router.get("/personal")
     async def availability():
@@ -115,6 +141,22 @@ def create_canvas_router(config: Settings, transport: httpx.AsyncBaseTransport |
             return reply({"error": "This web origin is not approved.", "code": "CANVAS_ORIGIN"}, 403)
         try:
             origin = origin_for(body.site, config.canvas_hosts)
+            if (body.remember or body.token is None) and approved_web(request) and not cipher:
+                raise CanvasError("Pace can’t access saved connections. Configure the Canvas connection key and restart the API.", 503, "CANVAS_REMEMBER_UNAVAILABLE")
+            if body.remember and (not approved_web(request) or not body.token or body.courseIds is None):
+                raise CanvasError("Remembering Canvas requires the configured private web preview. Check the API connection settings.", 400, "CANVAS_REMEMBER_UNAVAILABLE")
+            token = body.token.get_secret_value() if body.token else None
+            if token is None:
+                if not cipher or not approved_web(request) or not body.expectedAccountId:
+                    raise CanvasError("Reconnect Canvas to continue syncing.", 401, "CANVAS_RECONNECT_REQUIRED")
+                try:
+                    saved = json.loads(cipher.decrypt(request.cookies.get(COOKIE, "").encode(), ttl=CONNECTION_TTL))
+                    if (saved["origin"] != origin_header or saved["host"] != urlsplit(origin).hostname
+                        or saved["accountId"] != body.expectedAccountId):
+                        raise ValueError("Connection mismatch")
+                    token = saved["token"]
+                except (InvalidToken, ValueError, KeyError, TypeError):
+                    raise CanvasError("Your saved Canvas connection is missing or expired. Reconnect Canvas.", 401, "CANVAS_RECONNECT_REQUIRED") from None
             # A dedicated client per import prevents cookie/credential sharing.
             # Sequential calls avoid Canvas's concurrent-request quota penalty.
             async with httpx.AsyncClient(
@@ -124,11 +166,20 @@ def create_canvas_router(config: Settings, transport: httpx.AsyncBaseTransport |
                 trust_env=False,
             ) as http:
                 data = await asyncio.wait_for(
-                    snapshot(CanvasClient(origin, body.token.get_secret_value(), http), body),
+                    snapshot(CanvasClient(origin, token, http), body),
                     timeout=120,
                 )
                 result_type = CanvasDiscovery if body.courseIds is None else CanvasSnapshot
-                return reply(result_type.model_validate(data).model_dump())
+                response = reply(result_type.model_validate(data).model_dump())
+                if body.remember:
+                    encrypted = cipher.encrypt(json.dumps({
+                        "host": data["host"], "accountId": data["accountId"],
+                        "origin": origin_header, "token": token,
+                    }).encode()).decode()
+                    response.set_cookie(COOKIE, encrypted, max_age=CONNECTION_TTL,
+                                        path=COOKIE_PATH, httponly=True, samesite="strict",
+                                        secure=request.url.scheme == "https")
+                return response
         except CanvasError as exc:
             return reply({"error": str(exc), "code": exc.code}, exc.status, exc.retry_after)
         except asyncio.TimeoutError:
@@ -149,9 +200,11 @@ async def snapshot(client: CanvasClient, body: PersonalImport) -> dict:
 
     selected = set(body.courseIds)
     chosen = [course for course in courses if course["id"] in selected]
-    if len(chosen) != len(selected):
-        raise CanvasError("Your active courses changed. Reload the course list first.", 409, "CANVAS_COURSES_CHANGED")
     warnings: list[str] = []
+    if len(chosen) != len(selected):
+        if not body.refreshExisting:
+            raise CanvasError("Your active courses changed. Reload the course list first.", 409, "CANVAS_COURSES_CHANGED")
+        warnings.append("Some selected courses are no longer active. Existing coursework was kept; review your selection in Settings.")
     items = []
     for course in chosen:
         items.extend(await course_items(client, course, account["accountId"], warnings))
@@ -159,7 +212,8 @@ async def snapshot(client: CanvasClient, body: PersonalImport) -> dict:
     return {
         "host": client.host,
         **account,
-        "courseIds": [course["id"] for course in chosen],
+        "courseIds": body.courseIds,
+        "courses": courses,
         "importedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "assignments": items,
         "warnings": list(dict.fromkeys(warnings)),

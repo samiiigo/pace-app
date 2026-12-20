@@ -144,24 +144,28 @@ export function AssignmentDetail({ item, workspace, selectedSession, back, updat
       </div>
     </div>
     <div className="assignment-grid">
-      <section>
+      <div className="stack">
+        <Group title="Assignment instructions">
+          <div className="card-body compact-stack">
+            {item.instructions ? <p className="instructions">{item.instructions}</p>
+              : <p className="muted">{item.canvas ? "No instructions were provided by Canvas. Open in Canvas to check for additional content or attachments." : "No instructions added yet."}</p>}
+          </div>
+        </Group>
+        <section>
         <div className="section-heading"><h2 className="group-heading">Action plan</h2><button className="text-button" onClick={() => setEditor("steps")}>Edit steps</button></div>
         <div className="group">{item.steps.length ? item.steps.map(step =>
           <label className="settings-row step-row" key={step.id}><input type="checkbox" checked={step.done}
             onChange={() => update({ ...item, steps: item.steps.map(value => value.id === step.id ? { ...value, done: !value.done } : value) })} />
             <span className={step.done ? "checked-step muted" : ""}>{step.title}</span></label>
         ) : <p className="settings-row muted">No steps available</p>}</div>
-      </section>
+        </section>
+      </div>
       <div className="stack">
         <Group title="Estimated effort"><div className="card-body compact-stack">
           <div className="split"><strong className="effort-value">{item.estimate ? `${item.estimate} min` : "No estimate yet"}</strong>{coverage !== null && <span className="success-text small">{coverage}% scheduled</span>}</div>
           {item.estimate && <p className="small muted">Edited in Pace</p>}
           <button className="text-button" onClick={() => setEditor("estimate")}>Edit estimate</button>
         </div></Group>
-        {item.instructions && <Group title="Assignment instructions">
-          <div className="card-body compact-stack"><p className="instructions instructions-preview">{item.instructions}</p>
-            <button className="text-button" onClick={() => setEditor("instructions")}>Read instructions</button></div>
-        </Group>}
         <Group title="Scheduled sessions">
           {sessions.length ? sessions.map(value => <div className="settings-row" key={value.id}>
             <div>{formatDate(value.start, zone, { weekday: "short", month: "short", day: "numeric" })}

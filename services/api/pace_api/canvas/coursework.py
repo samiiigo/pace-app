@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from typing import Any, TYPE_CHECKING
 
@@ -148,6 +148,84 @@ async def quiz_status(client, path, account_id, warnings, label) -> str:
     return "not_submitted" if not rows or mine else "unknown"
 
 
+def planner_submission_status(value: Any) -> str:
+    # Planner overrides only change the user's planner, not actual submissions.
+    if not isinstance(value, dict):
+        return "unknown"
+    if value.get("excused") is True:
+        return "excused"
+    if value.get("submitted") is True:
+        return "graded" if value.get("graded") is True else "submitted"
+    if value.get("missing") is True:
+        return "missing"
+    if value.get("graded") is True:
+        return "graded"
+    if value.get("submitted") is False:
+        return "not_submitted"
+    return "unknown"
+
+
+async def planner_quizzes(
+    client: CanvasClient, course: dict, assignment_records: dict[str, dict],
+    linked: dict[tuple[str, str], str], by_id: dict[str, dict],
+) -> int | None:
+    """Read only student-visible quiz items from the official Planner feed.
+
+    A bounded window covers the recently completed and upcoming semesters.
+    Assignment-backed quizzes stay authoritative; no hidden assignments or
+    quiz questions are fetched. The feed does not guarantee complete coverage.
+    """
+    now = datetime.now(timezone.utc).date()
+    try:
+        rows = await client.pages("/api/v1/planner/items", {
+            "context_codes[]": f"course_{course['id']}",
+            "start_date": (now - timedelta(days=180)).isoformat(),
+            "end_date": (now + timedelta(days=90)).isoformat(),
+        })
+    except CanvasError as exc:
+        if exc.code in ("CANVAS_PERMISSION", "CANVAS_NOT_FOUND"):
+            return None
+        raise
+    before = len(by_id)
+    for entry in rows:
+        if entry.get("plannable_type") != "quiz" or str(entry.get("course_id")) != course["id"]:
+            continue
+        row = entry.get("plannable")
+        if not isinstance(row, dict) or row.get("published") is False:
+            continue
+        permissions = row.get("permissions")
+        if isinstance(permissions, dict) and permissions.get("read") is False:
+            continue
+        try:
+            ident = parse_id(entry.get("plannable_id"))
+            if row.get("id") is not None and parse_id(row["id"]) != ident:
+                continue
+            assignment_id = parse_id(row["assignment_id"]) if row.get("assignment_id") else linked.get(("quiz", ident))
+        except CanvasError:
+            # Skip malformed optional metadata rather than creating an unstable ID.
+            continue
+        alias = f"{client.host}:{course['id']}:quiz:{ident}"
+        if assignment_id:
+            item = assignment_records.get(assignment_id)
+            if item:
+                item["kind"] = "quiz"
+                if alias not in item["sourceIds"]:
+                    item["sourceIds"].append(alias)
+                if not item["instructions"]:
+                    text = instructions(row.get("description"))
+                    if text is not None:
+                        item["instructions"] = text
+            continue
+        if row.get("quiz_type") in ("assignment", "graded_survey") or not row.get("title"):
+            continue
+        # Use due_at, not the Planner placement date (which may be a creation
+        # date or a user-selected to-do date).
+        item = normalize(client, course, {**row, "id": ident}, "quiz",
+                         planner_submission_status(entry.get("submissions")))
+        by_id[item["id"]] = item
+    return len(by_id) - before
+
+
 async def course_items(client: CanvasClient, course: dict, account_id: str, warnings: list[str]) -> list[dict]:
     base = f"/api/v1/courses/{course['id']}"
     assignments = await client.pages(base + "/assignments", {"include[]": "submission", "override_assignment_dates": "true"})
@@ -173,7 +251,24 @@ async def course_items(client: CanvasClient, course: dict, account_id: str, warn
             item["sourceIds"].append(f"{client.host}:{course['id']}:discussion:{discussion_id}")
 
     for kind, endpoint in (("quiz", "quizzes"), ("discussion", "discussion_topics")):
-        rows = await optional_pages(client, base + "/" + endpoint, warnings, f"{course['code']} {endpoint.replace('_', ' ')}")
+        if kind == "quiz":
+            try:
+                rows = await client.pages(base + "/" + endpoint)
+            except CanvasError as exc:
+                if exc.code not in ("CANVAS_PERMISSION", "CANVAS_NOT_FOUND"):
+                    raise
+                additional = await planner_quizzes(client, course, assignment_records, linked, by_id)
+                assignment_count = sum(item["kind"] == "quiz" for item in assignment_records.values())
+                detail = (f"{additional} additional from Planner (180 days back, 90 ahead)"
+                          if additional is not None else "Planner also unavailable")
+                warnings.append(
+                    f"{course['code']}: Quiz list unavailable ({exc.status}). "
+                    f"{assignment_count} assignment-backed quizzes; {detail}. "
+                    "Some standalone quizzes may be missing."
+                )
+                continue
+        else:
+            rows = await optional_pages(client, base + "/" + endpoint, warnings, f"{course['code']} {endpoint.replace('_', ' ')}")
         for row in rows or []:
             permissions = row.get("permissions")
             if row.get("published") is False or (isinstance(permissions, dict) and permissions.get("read") is False):

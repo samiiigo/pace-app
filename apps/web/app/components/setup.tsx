@@ -5,19 +5,11 @@ import { cleanProfile, PlanningFields, ProfileFields } from "./preferences";
 import { Group, Modal } from "./ui";
 import { Icon } from "./icons";
 
-function canvasEndpoint() {
-  const base = process.env.NEXT_PUBLIC_PACE_API_BASE_URL ??
-    (process.env.NODE_ENV === "development" ? "http://127.0.0.1:8000" : "");
-  try {
-    const url = new URL(base);
-    if (url.username || url.password || url.search || url.hash ||
-        (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname)))) return null;
-    return new URL("/v1/canvas/personal", url).href;
-  } catch { return null; }
-}
+import { canvasAvailability, CanvasRequestError, discoverCanvas, syncCanvas } from "../canvas-client";
 
-export function ImportForm({ connection, onFinish }: { connection?: CanvasConnection | null; onFinish: (value: CanvasSnapshot) => void }) {
-  const endpoint = canvasEndpoint();
+export function ImportForm({ connection, onFinish, reconnect = false }: {
+  connection?: CanvasConnection | null; onFinish: (value: CanvasSnapshot) => void; reconnect?: boolean;
+}) {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [site, setSite] = useState(connection?.host ?? "canvas.txstate.edu");
   const [token, setToken] = useState("");
@@ -26,100 +18,123 @@ export function ImportForm({ connection, onFinish }: { connection?: CanvasConnec
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const request = useRef<AbortController | null>(null);
+  const original = useRef(connection);
+
+  function acceptDiscovery(data: CanvasDiscovery) {
+    const previous = original.current;
+    if (previous && (data.host !== previous.host || (previous.accountId && data.accountId !== previous.accountId))) {
+      throw new Error("Use the original Canvas account or remove its import before switching accounts.");
+    }
+    setDiscovery(data);
+    setSelected(data.courses.filter(course => !previous?.courseIds || previous.courseIds.includes(course.id))
+      .slice(0, 100).map(course => course.id));
+  }
 
   useEffect(() => {
-    if (!endpoint) { setEnabled(false); return; }
     const controller = new AbortController();
-    fetch(endpoint, { signal: controller.signal, cache: "no-store", credentials: "omit", redirect: "error" })
-      .then(response => response.json())
-      .then(value => setEnabled(value.enabled === true))
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setEnabled(false);
-          setError("Pace API is unavailable. Start the configured backend and reopen this form.");
+    const previous = original.current;
+    setEnabled(null);
+    setError("");
+    async function load() {
+      try {
+        const availability = await canvasAvailability(controller.signal);
+        if (controller.signal.aborted) return;
+        setEnabled(availability.enabled);
+        if (availability.enabled && previous?.accountId && !reconnect) {
+          request.current = controller;
+          setPending(true);
+          const data = await discoverCanvas({ site: previous.host, expectedAccountId: previous.accountId }, controller.signal);
+          if (!controller.signal.aborted) acceptDiscovery(data);
         }
-      });
-    return () => { controller.abort(); request.current?.abort(); };
-  }, [endpoint]);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setEnabled(value => value ?? false);
+          setError(error instanceof Error ? error.message : "Couldn’t connect to Canvas.");
+        }
+      } finally {
+        if (request.current === controller) request.current = null;
+        if (!controller.signal.aborted) setPending(false);
+      }
+    }
+    void load();
+    return () => { controller.abort(); request.current?.abort(); request.current = null; };
+  }, [reconnect]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (request.current || !endpoint) return;
+    if (request.current || !enabled) return;
     const controller = new AbortController();
     request.current = controller;
     setPending(true);
     setError("");
     try {
-      const response = await fetch(endpoint, {
-        method: "POST", signal: controller.signal, cache: "no-store",
-        credentials: "omit", redirect: "error",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          site, token: token.trim(),
-          expectedAccountId: discovery?.accountId ?? connection?.accountId,
-          ...(discovery ? { courseIds: selected } : {}),
-        }),
-      });
-      const data = await response.json();
-      if (controller.signal.aborted) return;
-      if (!response.ok) {
-        const retry = response.headers.get("Retry-After");
-        setError((data.error ?? "Canvas import failed. Try again.") + (response.status === 429 && retry ? ` Retry after ${retry} seconds.` : ""));
-        if (response.status === 401) { setToken(""); setDiscovery(null); setSelected([]); }
-        if (data.code === "CANVAS_COURSES_CHANGED" || data.code === "CANVAS_ACCOUNT_MISMATCH") {
-          setDiscovery(null); setSelected([]);
-        }
-        return;
-      }
-      if (connection && (data.host !== connection.host ||
-          (connection.accountId && data.accountId !== connection.accountId))) {
-        setError("Use the original Canvas account or remove its import before switching accounts.");
-        setToken(""); setDiscovery(null); return;
-      }
-      if (discovery) {
-        if (data.accountId !== discovery.accountId || data.host !== discovery.host) {
-          setError("Canvas account changed. Reload active courses."); setDiscovery(null); return;
-        }
-        onFinish(data);
+      const body = {
+        site, ...(token.trim() ? { token: token.trim() } : {}),
+        expectedAccountId: discovery?.accountId ?? original.current?.accountId,
+      };
+      if (!discovery && reconnect && connection?.accountId && connection.courseIds?.length) {
+        const data = await syncCanvas({ ...body, courseIds: connection.courseIds, remember: true, refreshExisting: true }, controller.signal);
+        if (controller.signal.aborted) return;
         setToken("");
+        onFinish(data);
+      } else if (discovery) {
+        const data = await syncCanvas({ ...body, courseIds: selected, remember: !!token.trim() }, controller.signal);
+        if (controller.signal.aborted) return;
+        if (data.accountId !== discovery.accountId || data.host !== discovery.host) {
+          throw new Error("Canvas account changed. Reload active courses.");
+        }
+        setToken("");
+        onFinish(data);
       } else {
-        const result = data as CanvasDiscovery;
-        setDiscovery(result);
-        const previous = connection?.courseIds;
-        setSelected(result.courses.filter(course => !previous || previous.includes(course.id)).slice(0, 100).map(course => course.id));
+        const data = await discoverCanvas(body, controller.signal);
+        if (!controller.signal.aborted) acceptDiscovery(data);
       }
     } catch (error) {
-      if (!controller.signal.aborted) setError(error instanceof Error && error.message.includes("original Canvas account")
-        ? error.message : "Pace couldn’t complete the request. Try again.");
+      if (controller.signal.aborted) return;
+      setError(error instanceof Error ? error.message : "Pace couldn’t complete the request. Try again.");
+      if (error instanceof CanvasRequestError && (error.status === 401 || error.code === "CANVAS_ACCOUNT_MISMATCH")) {
+        setToken(""); setDiscovery(null); setSelected([]);
+      } else if (error instanceof CanvasRequestError && error.code === "CANVAS_COURSES_CHANGED") {
+        setDiscovery(null); setSelected([]);
+        if (!token.trim() && original.current?.accountId) {
+          try {
+            const data = await discoverCanvas({ site, expectedAccountId: original.current.accountId }, controller.signal);
+            if (!controller.signal.aborted) acceptDiscovery(data);
+          } catch { /* The token form remains available for reconnection. */ }
+        }
+      }
     } finally {
-      request.current = null;
+      if (request.current === controller) request.current = null;
       if (!controller.signal.aborted) setPending(false);
     }
   }
 
-  if (enabled === null) return <p role="status">Checking import availability…</p>;
+  if (enabled === null) return <p role="status">Checking Canvas connection…</p>;
   if (!enabled) return <p className="muted">{error || "Start Pace’s API with personal Canvas import enabled. This feature is for your own private testing."}</p>;
+  if (pending && !discovery && !token) return <p role="status">Loading your active Canvas courses…</p>;
   return <form onSubmit={submit} className="form-fields">
     <fieldset disabled={pending} className="form-fields">
       {discovery ? <>
         <p>Signed in to Canvas as <strong>{discovery.accountName}</strong>.</p>
-        {discovery.courses.length ? <p>Choose up to 100 active courses.</p> : <p>Canvas returned no active student courses.</p>}
+        {discovery.courses.length ? <p>Choose the active courses to sync. Unchecking a course hides it without deleting your study progress.</p> : <p>Canvas returned no active student courses.</p>}
         {discovery.courses.map(course => <label className="toggle" key={course.id}>
           <input type="checkbox" checked={selected.includes(course.id)} disabled={selected.length >= 100 && !selected.includes(course.id)}
             onChange={e => setSelected(e.target.checked ? [...selected, course.id] : selected.filter(id => id !== course.id))} />
           <span>{course.name}<small className="settings-detail muted">{course.code}</small></span>
         </label>)}
-        <button type="button" className="secondary-button" onClick={() => { setDiscovery(null); setSelected([]); setToken(""); setError(""); }}>Change credentials</button>
+        {token && <button type="button" className="text-button" onClick={() => { setDiscovery(null); setSelected([]); setToken(""); setError(""); }}>Use another token</button>}
       </> : <>
-        <p className="muted">For your own testing only. Pace uses your token to read coursework and does not save it. Enter it again to refresh.</p>
+        {connection && <p>Use your Canvas token for <strong>{connection.host}</strong>.</p>}
+        <p className="muted small">Pace remembers this connection for up to 90 days in this browser. Only use a trusted device.</p>
         {connection && !connection.accountId && <p className="warning">This older import has no saved account identity. Use the same Canvas account to preserve your existing work.</p>}
-        <label>Canvas site<input required value={site} readOnly={!!connection} onChange={e => setSite(e.target.value)} maxLength={300} autoCapitalize="none" spellCheck={false} /></label>
+        {!connection && <label>Canvas site<input required value={site} onChange={e => setSite(e.target.value)} maxLength={300} autoCapitalize="none" spellCheck={false} /></label>}
         <label>Personal access token<input required value={token} onChange={e => setToken(e.target.value)} maxLength={512} type="password" autoComplete="off" /></label>
       </>}
     </fieldset>
     {error && <p role="alert" className="warning">{error}</p>}
     <button className="primary-button" disabled={pending || (!!discovery && !selected.length)}>
-      {discovery ? (pending ? "Reading coursework…" : connection ? "Refresh coursework" : "Import coursework") : (pending ? "Loading courses…" : "Load active courses")}
+      {discovery ? (pending ? "Reading coursework…" : connection ? "Save courses & sync" : "Import coursework") : reconnect && connection?.accountId && connection.courseIds?.length
+        ? (pending ? "Syncing…" : "Save token & sync") : (pending ? "Loading courses…" : "Load active courses")}
     </button>
   </form>;
 }

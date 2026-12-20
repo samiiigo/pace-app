@@ -37,6 +37,26 @@ export function weekPath(day?: string, singleDay = false) {
   return withQuery(tabPaths.Week, { day, view: singleDay ? "day" : undefined });
 }
 
+export function assignmentPath(id: string, session?: string, from?: string) {
+  return withQuery(`/inbox/${encodeURIComponent(id)}`, { session, from: from === "/inbox" ? undefined : from });
+}
+
+function assignmentId(segment: string) {
+  try {
+    // Next's catch-all params can still be URL-encoded. Canvas IDs contain
+    // colons, whereas the workspace always stores the original identifier.
+    const id = decodeURIComponent(segment);
+    if (/%3a/i.test(id)) {
+      // Recover older detail links that accidentally encoded a Canvas ID twice.
+      const legacyId = decodeURIComponent(id);
+      if (/^[\w.-]+:\d+:(?:(?:quiz|discussion):)?\d+$/.test(legacyId)) return legacyId;
+    }
+    return id;
+  } catch {
+    return undefined;
+  }
+}
+
 function asDate(value?: string) {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
   const timestamp = Date.parse(value);
@@ -65,11 +85,12 @@ export function resolveRoute(segments: string[], query: Query): PaceRoute | unde
   if (segments.length > 2) return undefined;
   if (child) {
     if (page === "inbox") {
+      const id = assignmentId(child);
+      if (!id) return undefined;
       const session = value("session");
       const back = returnPath(value("from"), /^\/(today|inbox|week)$/, "/inbox");
       const tab = back.startsWith("/today") ? "Today" : back.startsWith("/week") ? "Week" : "Inbox";
-      return { kind: "assignment", id: child, session, tab, back,
-        href: withQuery(`/inbox/${encodeURIComponent(child)}`, { session, from: back === "/inbox" ? undefined : back }) };
+      return { kind: "assignment", id, session, tab, back, href: assignmentPath(id, session, back) };
     }
     if (page === "settings" && Object.hasOwn(settingsScreens, child)) {
       const screen = settingsScreens[child as SettingsSlug];

@@ -45,7 +45,7 @@ export function Today({ workspace, sessions, today, open, toggle, inbox, week, a
   return <div className="stack today-screen">
     <header>
       <div className="split">
-        <div className="title-badge"><h1>Today</h1><span className={workspace.import ? "badge green" : "badge neutral"}><Icon name={workspace.import ? "check" : "clock"} width={14} />{workspace.import ? "Canvas imported" : "No sync history"}</span></div>
+        <div className="title-badge"><h1>Today</h1></div>
         <button className="round-button" aria-label="View activity and sync log" onClick={activity}><Icon name="history" /></button>
       </div>
       <p className="muted day-subtitle">{dayLabel(today, fullDay)}{total > 0 && ` · ${total} min planned`}</p>

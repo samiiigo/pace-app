@@ -1,11 +1,18 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { activeSessions, loadWorkspace, newWorkspace, workspaceKey, type Workspace } from "../planner";
-import { setupStorageKey } from "../setup-data";
+import { activeSessions, importCanvas, loadWorkspace, newWorkspace, workspaceKey, type Workspace } from "../planner";
+import { CanvasRequestError, syncCanvas } from "../canvas-client";
+import { setupStorageKey, type CanvasConnection, type CanvasSnapshot } from "../setup-data";
 
 export type InboxFilters = { filter: string; query: string; course: string };
 export const defaultInboxFilters: InboxFilters = { filter: "Active", query: "", course: "" };
+
+type SyncStatus = { status: "idle" | "syncing" | "success" | "error" | "reconnect"; message: string };
+const idleSync: SyncStatus = { status: "idle", message: "" };
+function connectionKey(connection: CanvasConnection | null | undefined) {
+  return connection ? JSON.stringify([connection.host, connection.accountId, [...(connection.courseIds ?? [])].sort()]) : "";
+}
 
 type WorkspaceContext = {
   workspace: Workspace | null;
@@ -15,6 +22,10 @@ type WorkspaceContext = {
   dismissReminder: () => void;
   inboxFilters: InboxFilters;
   setInboxFilters: (value: InboxFilters) => void;
+  canvasSync: SyncStatus;
+  refreshCanvas: () => Promise<void>;
+  applyCanvas: (snapshot: CanvasSnapshot) => void;
+  cancelCanvasRefresh: () => void;
   commit: (change: (value: Workspace) => Workspace) => void;
 };
 
@@ -33,6 +44,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [storageError, setStorageError] = useState("");
   const [reminder, setReminder] = useState("");
   const [now, setNow] = useState(0);
+  const [canvasSync, setCanvasSync] = useState<SyncStatus>(idleSync);
+  const inFlight = useRef<AbortController | null>(null);
+  const justImported = useRef("");
 
   const commit = useCallback((change: (value: Workspace) => Workspace) => {
     if (!current.current) return;
@@ -70,6 +84,63 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
+  const cancelCanvasRefresh = useCallback(() => {
+    inFlight.current?.abort();
+    inFlight.current = null;
+    setCanvasSync(idleSync);
+  }, []);
+
+  const applyCanvas = useCallback((snapshot: CanvasSnapshot) => {
+    inFlight.current?.abort();
+    inFlight.current = null;
+    justImported.current = connectionKey(snapshot);
+    commit(value => importCanvas(value, snapshot));
+    setInboxFilters(filters => ({ ...filters, course: "" }));
+    setCanvasSync({ status: "success", message: `Canvas synced · ${snapshot.assignments.length} items read.` });
+  }, [commit]);
+
+  const refreshCanvas = useCallback(async () => {
+    const connection = current.current?.import;
+    if (!current.current?.ready || !connection || inFlight.current) return;
+    if (!connection.accountId || !connection.courseIds?.length) {
+      setCanvasSync({ status: "reconnect", message: "Reconnect Canvas once to enable automatic refresh." });
+      return;
+    }
+    const key = connectionKey(connection);
+    const controller = new AbortController();
+    inFlight.current = controller;
+    setCanvasSync({ status: "syncing", message: "Refreshing Canvas coursework…" });
+    try {
+      const snapshot = await syncCanvas({
+        site: connection.host, expectedAccountId: connection.accountId, courseIds: connection.courseIds,
+        refreshExisting: true,
+      }, controller.signal);
+      if (controller.signal.aborted || connectionKey(current.current?.import) !== key) return;
+      if (snapshot.host !== connection.host || snapshot.accountId !== connection.accountId) {
+        throw new Error("Canvas returned a different account. Reconnect your original account.");
+      }
+      commit(value => importCanvas(value, snapshot));
+      setCanvasSync({ status: "success", message: `Canvas synced · ${snapshot.assignments.length} items read.` });
+    } catch (error) {
+      if (controller.signal.aborted || connectionKey(current.current?.import) !== key) return;
+      const reconnect = error instanceof CanvasRequestError && (error.status === 401 || error.code === "CANVAS_ACCOUNT_MISMATCH");
+      setCanvasSync({ status: reconnect ? "reconnect" : "error", message:
+        `${error instanceof Error ? error.message : "Canvas sync failed."} Previously saved coursework is still available.` });
+    } finally {
+      if (inFlight.current === controller) inFlight.current = null;
+    }
+  }, [commit]);
+
+  // The provider persists across client-side routes. A real page reload mounts it,
+  // starts one fresh snapshot, and merges that snapshot into the latest local plan.
+  const canvasKey = workspace?.ready ? connectionKey(workspace.import) : "";
+  useEffect(() => {
+    if (!canvasKey) { setCanvasSync(idleSync); return; }
+    if (justImported.current === canvasKey) justImported.current = "";
+    else void refreshCanvas();
+    return () => { inFlight.current?.abort(); inFlight.current = null; };
+  }, [canvasKey, refreshCanvas]);
+
   useEffect(() => {
     document.documentElement.dataset.theme = workspace?.appearance ?? "system";
   }, [workspace?.appearance]);
@@ -102,6 +173,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   return <Context.Provider value={{
     workspace, now, storageError, reminder, dismissReminder: () => setReminder(""),
-    inboxFilters, setInboxFilters, commit,
+    inboxFilters, setInboxFilters, commit, canvasSync, refreshCanvas, applyCanvas, cancelCanvasRefresh,
   }}>{children}</Context.Provider>;
 }

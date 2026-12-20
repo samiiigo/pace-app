@@ -49,8 +49,12 @@ your private local API, then restart. The default approved school host is
 `canvas.txstate.edu`; additional exact institution hostnames can be configured
 with `PACE_CANVAS_HOSTS`. The web and iOS clients use the same
 `GET/POST /v1/canvas/personal` endpoint for capability, authenticated Canvas
-course discovery and read-only coursework snapshots. Tokens are used only for
-that request, never stored or logged. This endpoint is deliberately separate
+course discovery and read-only coursework snapshots. For the private web
+preview, set a stable `PACE_CANVAS_CONNECTION_KEY` (see the integration guide).
+The API encrypts the verified connection in a browser-only HttpOnly cookie
+when requested and permits token-less discovery and sync from the approved
+origin. The personal token is never written to the workspace, database, or logs.
+iOS continues using per-request credentials. This endpoint is deliberately separate
 from Supabase account authentication and disabled in multi-user deployments.
 
 ## Authentication and scaling

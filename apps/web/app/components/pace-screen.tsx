@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { activeSessions, dateKey, importCanvas, newWorkspace, type Assignment, type Session, type Target, type Workspace } from "../planner";
-import { settingsPath, tabPaths, weekPath, withQuery, type PaceRoute, type Tab } from "../routes";
+import { activeSessions, dateKey, newWorkspace, selectedAssignments, type Assignment, type Session, type Target, type Workspace } from "../planner";
+import { disconnectCanvas } from "../canvas-client";
+import { assignmentPath, settingsPath, tabPaths, weekPath, withQuery, type PaceRoute, type Tab } from "../routes";
 import { ActivityScreen } from "./activity";
 import { AssignmentDetail, focusTarget } from "./assignment";
 import { FocusScreen } from "./focus";
@@ -22,7 +23,7 @@ const tabs: { name: Tab; icon: IconName }[] = [
 export function PaceScreen({ route }: { route: PaceRoute }) {
   const router = useRouter();
   const resetting = useRef(false);
-  const { workspace, now, storageError, reminder, dismissReminder, inboxFilters, setInboxFilters, commit } = useWorkspace();
+  const { workspace, now, storageError, reminder, dismissReminder, inboxFilters, setInboxFilters, commit, canvasSync, refreshCanvas, applyCanvas, cancelCanvasRefresh } = useWorkspace();
 
   const ready = workspace?.ready;
   useEffect(() => {
@@ -41,14 +42,20 @@ export function PaceScreen({ route }: { route: PaceRoute }) {
   }
   if (!workspace.ready) return null;
 
+  const visibleWorkspace = { ...workspace, assignments: selectedAssignments(workspace) };
+  const syncStatus = canvasSync.status !== "idle" && canvasSync.status !== "success" && (
+    <div className="notice split" role={canvasSync.status === "syncing" ? "status" : "alert"}>
+      <span>{canvasSync.message}</span>
+      {canvasSync.status === "reconnect" ? <Link href={settingsPath("Canvas & Outlook")}>Review connection</Link> :
+        canvasSync.status === "error" ? <button className="text-button" onClick={() => void refreshCanvas()}>Retry</button> : null}
+    </div>
+  );
   const zone = workspace.preferences.zone;
   const today = dateKey(now, zone);
   const sessions = activeSessions(workspace);
   const detail = route.kind === "assignment" ? workspace.assignments.find(value => value.id === route.id) : undefined;
   const navigate = (name: Tab) => router.push(tabPaths[name]);
-  const open = (id: string, session?: string) => router.push(withQuery(`/inbox/${encodeURIComponent(id)}`, {
-    session, from: route.href === "/inbox" ? undefined : route.href,
-  }));
+  const open = (id: string, session?: string) => router.push(assignmentPath(id, session, route.href));
   const openFocus = () => router.push(withQuery("/focus", { from: route.href === "/today" ? undefined : route.href }));
   const closeFocus = () => router.replace(route.kind === "focus" ? route.back : "/today");
   const back = () => router.replace("back" in route ? route.back : "/settings");
@@ -87,14 +94,20 @@ export function PaceScreen({ route }: { route: PaceRoute }) {
     });
     closeFocus();
   }
-  function reset() {
+  async function reset() {
+    if (workspace?.import) {
+      cancelCanvasRefresh();
+      await disconnectCanvas();
+    }
     resetting.current = true;
     commit(() => newWorkspace());
     setInboxFilters(defaultInboxFilters);
     dismissReminder();
     router.replace("/setup");
   }
-  function removeImport() {
+  async function removeImport() {
+    cancelCanvasRefresh();
+    await disconnectCanvas();
     commit(value => {
       const assignments = value.assignments.filter(item => !item.canvas);
       const valid = new Set(assignments.map(item => item.id));
@@ -135,22 +148,24 @@ export function PaceScreen({ route }: { route: PaceRoute }) {
     </aside>
     <main className={route.kind === "activity" ? "workspace workspace-activity" : route.kind === "settings" ? "workspace workspace-settings-detail" : "workspace"}>
       {storageStatus}
+      {!(route.kind === "settings" && route.screen === "Canvas & Outlook") && syncStatus}
       {reminder && <div className="notice split" role="status">{reminder}<button className="round-button" aria-label="Dismiss reminder" onClick={dismissReminder}><Icon name="close" /></button></div>}
       {route.kind === "activity" ? <ActivityScreen workspace={workspace} today={today} onBack={back} />
         : route.kind === "settings" ? <SettingsDetail key={route.screen} screen={route.screen} workspace={workspace}
-          update={update} back={back} reset={reset} onImport={data => commit(value => importCanvas(value, data))} removeImport={removeImport} />
+          update={update} back={back} reset={reset} onImport={applyCanvas} removeImport={removeImport} />
         : route.kind === "assignment" ? (detail ? <AssignmentDetail key={detail.id} item={detail} workspace={workspace}
           back={back} selectedSession={route.session} update={saveAssignment} saveSession={saveSession} removeSession={removeSession}
           focus={startFocus} plan={date => router.push(weekPath(dateKey(date, zone)))} />
-          : <div className="stack"><button className="text-button back-button" onClick={back}><Icon name="chevron" width={16} />Back</button><p>Assignment unavailable in this browser.</p></div>)
+          : <div className="stack"><button className="text-button back-button" onClick={back}><Icon name="chevron" width={16} />Back</button>
+            {canvasSync.status === "syncing" ? <p role="status">Looking for this assignment in Canvas…</p> : <p>This assignment is not in your saved coursework. Return to the Inbox to find it.</p>}</div>)
         : <>
-          {tab === "Today" && <Today workspace={workspace} sessions={sessions} today={today} open={open} toggle={toggleSession}
+          {tab === "Today" && <Today workspace={visibleWorkspace} sessions={sessions} today={today} open={open} toggle={toggleSession}
             inbox={() => navigate("Inbox")} week={() => navigate("Week")} activity={activity}
             focus={session => { const item = workspace.assignments.find(value => value.id === session.assignmentId); if (item) startFocus(focusTarget(item, session)); }} />}
-          {tab === "Inbox" && <Inbox workspace={workspace} today={today} open={open} save={saveAssignment} filters={inboxFilters} setFilters={setInboxFilters} />}
-          {tab === "Week" && <Week day={route.day || today} singleDay={!!route.singleDay} today={today} workspace={workspace} saveSession={saveSession} removeSession={removeSession}
+          {tab === "Inbox" && <Inbox workspace={visibleWorkspace} today={today} open={open} save={saveAssignment} filters={inboxFilters} setFilters={setInboxFilters} />}
+          {tab === "Week" && <Week day={route.day || today} singleDay={!!route.singleDay} today={today} workspace={visibleWorkspace} saveSession={saveSession} removeSession={removeSession}
             selectDay={(day, singleDay) => router.replace(weekPath(day, singleDay), { scroll: false })}
-            sessions={sessions} assignments={workspace.assignments} zone={zone} open={open} toggle={toggleSession} />}
+            sessions={sessions} assignments={visibleWorkspace.assignments} zone={zone} open={open} toggle={toggleSession} />}
           {tab === "Settings" && <SettingsScreen workspace={workspace} update={update} activity={activity} open={screen => router.push(settingsPath(screen))} />}
         </>}
       {focus && !subpage && <button className="focus-bar" onClick={openFocus}><Icon name="clock" />
