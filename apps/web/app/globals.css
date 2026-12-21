@@ -115,7 +115,7 @@ progress::-moz-progress-bar { background: var(--tint); }
 .task-title { font-size: 15px; font-weight: 650; }
 .filter-selects { display: flex; flex-wrap: wrap; gap: 8px; }
 input.search-box { border-radius: 24px; padding-inline: 16px; }
-.week-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; border-radius: 24px; padding: 7px; background: var(--card); }
+.week-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; border-radius: 999px; padding: 7px; background: var(--card); }
 .day { min-height: 66px; padding: 5px 0; border-radius: 999px; display: grid; place-items: center; align-content: center; gap: 3px; font-size: 12px; }
 .day strong { font-size: 19px; }
 .day.active { color: white; background: var(--primary); }
@@ -266,7 +266,7 @@ input.search-box { border-radius: 999px; padding-left: 44px; padding-right: 16px
 .week-controls .round-button { min-height: 36px; width: 36px; color: var(--text); }
 .week-controls .secondary-button { min-height: 36px; font-size: 12px; }
 .week-strip { gap: 4px; padding: 4px; }
-.day { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 40px; border-radius: 12px; color: var(--muted); font: 500 12px/16px var(--font-body); }
+.day { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 40px; border-radius: 999px; color: var(--muted); font: 500 12px/16px var(--font-body); }
 .day strong { font: 600 14px/20px var(--font-body); }
 .day:hover { background: var(--bg); }
 .day.active { background: var(--primary); color: var(--on-primary); }
@@ -275,6 +275,7 @@ input.search-box { border-radius: 999px; padding-left: 44px; padding-right: 16px
 .week-todos, .week-unscheduled { display: grid; gap: 16px; }
 .week-todos > .section-heading, .week-unscheduled > .section-heading { padding: 0 4px; margin-bottom: 0; }
 .week-todos > .section-heading .group-heading, .week-unscheduled > .section-heading .group-heading { margin-left: 0; }
+.week-unscheduled .unscheduled-toggle { justify-content: center; padding: 4px 16px; }
 .week-days { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .week-days.single-day { grid-template-columns: 1fr; }
 .day-heading { padding: 0 4px; font-size: 14px; gap: 6px; }

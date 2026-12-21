@@ -171,6 +171,7 @@ export function Week({ day, selectDay, singleDay, today, sessions, assignments, 
   workspace: Workspace; saveSession: (session: Session) => void; removeSession: (id: string) => void;
 }) {
   const [editing, setEditing] = useState<Session | null>(null);
+  const [showAllUnscheduled, setShowAllUnscheduled] = useState(false);
   const editingAssignment = editing && assignments.find(item => item.id === editing.assignmentId);
   const monday = shiftDay(day, -((new Date(day).getUTCDay() + 6) % 7));
   const days = Array.from({ length: 7 }, (_, index) => shiftDay(monday, index));
@@ -187,9 +188,13 @@ export function Week({ day, selectDay, singleDay, today, sessions, assignments, 
     if (deadline && (deadline < monday || deadline > last) && !tasks.some(session => session.assignmentId === item.id)) return [];
     return [{ item, shortage }];
   });
-  const shortMinutes = unscheduled.reduce((sum, entry) => sum + entry.shortage, 0);
+  const unscheduledLimit = 8;
+  const visibleUnscheduled = showAllUnscheduled ? unscheduled : unscheduled.slice(0, unscheduledLimit);
   const short = { month: "short", day: "numeric" } as const;
-  function move(target: string) { selectDay(target, false); }
+  function move(target: string) {
+    if (target < monday || target > last) setShowAllUnscheduled(false);
+    selectDay(target, false);
+  }
   const minutes = tasks.reduce((sum, task) => sum + task.minutes, 0);
   return <div className="stack week-screen">
     <header className="week-header">
@@ -227,13 +232,17 @@ export function Week({ day, selectDay, singleDay, today, sessions, assignments, 
         </div>
       </section>
       {unscheduled.length > 0 && <aside className="week-unscheduled">
-        <div className="warning-card"><Icon name="alert" width={20} /><div><strong>{shortMinutes ? `Unscheduled: ${shortMinutes} min` : `${unscheduled.length} unscheduled ${unscheduled.length === 1 ? "task" : "tasks"}`}</strong><small>Choose study time for your coursework.</small></div></div>
         <div className="split section-heading"><h2 className="group-heading warning">Unscheduled to-dos</h2><span className="muted small">{unscheduled.length} {unscheduled.length === 1 ? "item" : "items"}</span></div>
         <div className="group">
-          {unscheduled.map(({ item, shortage }) => <div className="settings-row coursework-row" key={item.id}>
+          {visibleUnscheduled.map(({ item, shortage }) => <div className="settings-row coursework-row" key={item.id}>
             <div><small className={shortage ? "settings-detail warning" : "settings-detail muted"}>{shortage > 0 && `${shortage} min short · `}{item.due !== null ? `Due ${formatDate(item.due, zone, dateTime)}` : "Undated"}</small><strong>{item.title}</strong><small className="settings-detail muted">{item.course}</small></div>
             <button className="secondary-button" aria-label={`Plan ${item.title}`} onClick={() => open(item.id)}>Plan</button>
           </div>)}
+          {unscheduled.length > unscheduledLimit && <div className="settings-row unscheduled-toggle">
+            <button type="button" className="text-button" aria-expanded={showAllUnscheduled} onClick={() => setShowAllUnscheduled(value => !value)}>
+              {showAllUnscheduled ? "Show less" : `Show more (${unscheduled.length - unscheduledLimit})`}
+            </button>
+          </div>}
         </div>
       </aside>}
     </div>

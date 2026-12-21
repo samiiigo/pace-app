@@ -117,6 +117,7 @@ struct WeekView: View {
     @Environment(\.calendar) private var systemCalendar
     @State private var singleDay = false
     @State private var reviewing = false
+    @State private var showAllUnscheduled = false
 
 
     private var calendar: Calendar {
@@ -135,7 +136,10 @@ struct WeekView: View {
                     Text(week.start.formatted(.dateTime.month().day().inTimeZone(calendar.timeZone)) + " – " +
                          (days.last ?? day).formatted(.dateTime.month().day().inTimeZone(calendar.timeZone))).font(.headline)
                     Spacer()
-                    Button("Today") { day = .now; singleDay = false }.paceButton()
+                    Button("Today") {
+                        if !week.contains(.now) { showAllUnscheduled = false }
+                        day = .now; singleDay = false
+                    }.paceButton()
                     arrow(-1)
                     arrow(1)
                 }
@@ -192,6 +196,7 @@ struct WeekView: View {
         Button {
             day = calendar.date(byAdding: .weekOfYear, value: offset, to: day) ?? day
             singleDay = false
+            showAllUnscheduled = false
         } label: {
             Image(systemName: offset < 0 ? "chevron.left" : "chevron.right")
         }.buttonBorderShape(.circle).paceButton().accessibilityLabel(offset < 0 ? "Previous week" : "Next week")
@@ -223,10 +228,12 @@ struct WeekView: View {
             !item.isCompleted && (!scheduled.contains(item.id) || (item.unscheduledMinutes ?? 0) > 0)
                 && (item.dueAt.map { week.start <= $0 && $0 < week.end } ?? true)
         }
+        let limit = 8
+        let visibleItems = showAllUnscheduled ? items : Array(items.prefix(limit))
         if !items.isEmpty {
             Text("Unscheduled to-dos (\(items.count))").font(.headline)
             VStack(spacing: 0) {
-                ForEach(items) { item in
+                ForEach(visibleItems) { item in
                     HStack {
                         Button { onAssignment(item.id) } label: {
                             VStack(alignment: .leading, spacing: 5) {
@@ -244,7 +251,15 @@ struct WeekView: View {
                             Button("Plan") { onAssignment(item.id) }
                         }
                     }.paceButton().padding()
-                    if item.id != items.last?.id { Divider() }
+                    if item.id != visibleItems.last?.id { Divider() }
+                }
+                if items.count > limit {
+                    Divider()
+                    Button(showAllUnscheduled ? "Show less" : "Show more (\(items.count - limit))") {
+                        showAllUnscheduled.toggle()
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
                 }
             }.paceCard()
         }
