@@ -353,6 +353,38 @@ def test_both_quiz_and_planner_denied_keeps_assignment_backed_quizzes():
         assert "2 assignment-backed quizzes" in data["warnings"][0]
 
 
+@pytest.mark.parametrize("deny_batch", [False, True])
+def test_planner_fallback_batches_courses_without_cross_course_items(deny_batch):
+    planner_calls = []
+    def handler(request):
+        path = request.url.path
+        if path.endswith("/quizzes"):
+            return httpx.Response(403)
+        if path.startswith("/api/v1/courses/40/"):
+            return httpx.Response(200, json=[])
+        if path == "/api/v1/planner/items":
+            contexts = request.url.params.get_list("context_codes[]")
+            planner_calls.append(contexts)
+            if deny_batch and len(contexts) > 1:
+                return httpx.Response(403)
+            return httpx.Response(200, json=[
+                {"course_id": ident, "plannable_type": "quiz", "plannable_id": 21,
+                 "plannable": {"id": 21, "title": f"Practice {ident}", "quiz_type": "practice_quiz"},
+                 "submissions": {"submitted": True}}
+                for ident in (COURSE, "40", "99")  # Deliberately includes an unselected course.
+            ])
+        return mock_canvas(request)
+    with client(handler) as api:
+        result = api.post(URL, json=body(expectedAccountId=USER, courseIds=[COURSE, "40"]))
+        assert result.status_code == 200, result.text
+        items = result.json()["assignments"]
+        assert any(item["id"] == f"{HOST}:{COURSE}:quiz:21" for item in items)
+        assert any(item["id"] == f"{HOST}:40:quiz:21" for item in items)
+        assert not any(item["courseId"] == "99" for item in items)
+        assert planner_calls[0] == [f"course_{COURSE}", "course_40"]
+        assert len(planner_calls) == (3 if deny_batch else 1)
+
+
 def test_planner_expired_token_is_not_hidden_by_fallback():
     def handler(request):
         if request.url.path.endswith("/quizzes"):

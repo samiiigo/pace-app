@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from ..config import Settings
 from .client import CanvasClient, logger, origin_for, ordered_gather
 from .domain import CanvasError
-from .coursework import course_items
+from .coursework import course_inventory, course_items, planner_rows
 
 
 class PersonalImport(BaseModel):
@@ -213,12 +213,17 @@ async def snapshot(client: CanvasClient, body: PersonalImport) -> dict:
         if not body.refreshExisting:
             raise CanvasError("Your active courses changed. Reload the course list first.", 409, "CANVAS_COURSES_CHANGED")
         warnings.append("Some selected courses are no longer active. Existing coursework was kept; review your selection in Settings.")
-    async def read_course(course):
+    inventories = await ordered_gather(*(course_inventory(client, course) for course in chosen))
+    fallbacks = await planner_rows(client, [course["id"] for course, inventory in zip(chosen, inventories)
+                                            if inventory.quiz_denial is not None])
+
+    async def read_course(course, inventory):
         course_warnings: list[str] = []
-        items = await course_items(client, course, account["accountId"], course_warnings)
+        items = await course_items(client, course, account["accountId"], course_warnings,
+                                   inventory, fallbacks.get(course["id"]))
         return items, course_warnings
 
-    results = await ordered_gather(*(read_course(course) for course in chosen))
+    results = await ordered_gather(*(read_course(course, inventory) for course, inventory in zip(chosen, inventories)))
     items = []
     for course_records, course_warnings in results:
         items.extend(course_records)

@@ -139,7 +139,8 @@ The integration obtains:
   student's own quiz submission status on non-assignment-backed quizzes.
   If the course quiz-list endpoint responds with 403 or 404, Pace keeps
   assignment-backed quizzes and supplements them using the student-visible
-  Planner feed for that course (180 days back and 90 days ahead). The fallback
+  Planner feed for affected courses in batches (180 days back and 90 days
+  ahead). If a combined request is denied, retry the individual courses. The fallback
   may not include every standalone quiz; when submission metadata is absent,
   Pace reports Status unavailable rather than guessing.
   New Quizzes are imported from their assignment records, where Canvas exposes

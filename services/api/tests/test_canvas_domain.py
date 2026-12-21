@@ -2,7 +2,7 @@
 import asyncio
 import unittest
 
-from pace_api.canvas.coursework import course_items, deadline, instructions, submission_status
+from pace_api.canvas.coursework import course_inventory, course_items, deadline, instructions, submission_status
 from pace_api.canvas.domain import CanvasError, parse_id
 
 
@@ -34,7 +34,10 @@ class FakeCanvas:
 class TestCanvasDomain(unittest.TestCase):
     def test_normalizes_and_deduplicates(self):
         warnings = []
-        result = asyncio.run(course_items(FakeCanvas(), {"id": "10", "code": "CS"}, "7", warnings))
+        async def exercise():
+            client, course = FakeCanvas(), {"id": "10", "code": "CS"}
+            return await course_items(client, course, "7", warnings, await course_inventory(client, course), None)
+        result = asyncio.run(exercise())
         prefix = "canvas.txstate.edu:10:"
         items = {item["id"]: item for item in result}
         self.assertEqual(len(items), 4)

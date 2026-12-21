@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from typing import Any, TYPE_CHECKING
@@ -166,9 +167,40 @@ def planner_submission_status(value: Any) -> str:
     return "unknown"
 
 
-async def planner_quizzes(
+async def planner_rows(client: CanvasClient, course_ids: list[str]) -> dict[str, list[dict] | None]:
+    """Batch the optional fallback feed across courses; keep access checks intact."""
+    now = datetime.now(timezone.utc).date()
+
+    async def batch(ids: list[str]):
+        try:
+            rows = await client.pages("/api/v1/planner/items", {
+                "context_codes[]": [f"course_{ident}" for ident in ids],
+                "start_date": (now - timedelta(days=180)).isoformat(),
+                "end_date": (now + timedelta(days=90)).isoformat(),
+            })
+        except CanvasError as exc:
+            if exc.code not in ("CANVAS_PERMISSION", "CANVAS_NOT_FOUND"):
+                raise
+            if len(ids) == 1:
+                return {ids[0]: None}
+            # A denial for a combined request must not hide an accessible course.
+            individual = await ordered_gather(*(batch([ident]) for ident in ids))
+            return {key: value for result in individual for key, value in result.items()}
+        grouped: dict[str, list[dict] | None] = {ident: [] for ident in ids}
+        for row in rows:
+            ident = str(row.get("course_id"))
+            if ident in grouped:
+                grouped[ident].append(row)
+        return grouped
+
+    # Keep query strings bounded while still combining typical student schedules.
+    results = await ordered_gather(*(batch(course_ids[start:start + 25]) for start in range(0, len(course_ids), 25)))
+    return {key: value for result in results for key, value in result.items()}
+
+
+def planner_quizzes(
     client: CanvasClient, course: dict, assignment_records: dict[str, dict],
-    linked: dict[tuple[str, str], str], by_id: dict[str, dict],
+    linked: dict[tuple[str, str], str], by_id: dict[str, dict], rows: list[dict] | None,
 ) -> int | None:
     """Read only student-visible quiz items from the official Planner feed.
 
@@ -176,17 +208,8 @@ async def planner_quizzes(
     Assignment-backed quizzes stay authoritative; no hidden assignments or
     quiz questions are fetched. The feed does not guarantee complete coverage.
     """
-    now = datetime.now(timezone.utc).date()
-    try:
-        rows = await client.pages("/api/v1/planner/items", {
-            "context_codes[]": f"course_{course['id']}",
-            "start_date": (now - timedelta(days=180)).isoformat(),
-            "end_date": (now + timedelta(days=90)).isoformat(),
-        })
-    except CanvasError as exc:
-        if exc.code in ("CANVAS_PERMISSION", "CANVAS_NOT_FOUND"):
-            return None
-        raise
+    if rows is None:
+        return None
     before = len(by_id)
     for entry in rows:
         if entry.get("plannable_type") != "quiz" or str(entry.get("course_id")) != course["id"]:
@@ -227,7 +250,16 @@ async def planner_quizzes(
     return len(by_id) - before
 
 
-async def course_items(client: CanvasClient, course: dict, account_id: str, warnings: list[str]) -> list[dict]:
+@dataclass
+class Inventory:
+    assignments: list[dict]
+    quizzes: list[dict] | None
+    quiz_denial: int | None
+    discussions: list[dict] | None
+    discussion_warnings: list[str]
+
+
+async def course_inventory(client: CanvasClient, course: dict) -> Inventory:
     base = f"/api/v1/courses/{course['id']}"
     async def quizzes():
         try:
@@ -242,6 +274,15 @@ async def course_items(client: CanvasClient, course: dict, account_id: str, warn
         client.pages(base + "/assignments", {"include[]": "submission", "override_assignment_dates": "true"}),
         quizzes(),
         optional_pages(client, base + "/discussion_topics", discussion_warnings, f"{course['code']} discussion topics"),
+    )
+    return Inventory(assignments, quiz_rows, quiz_denial, discussion_rows, discussion_warnings)
+
+
+async def course_items(client: CanvasClient, course: dict, account_id: str, warnings: list[str],
+                       inventory: Inventory, fallback: list[dict] | None) -> list[dict]:
+    base = f"/api/v1/courses/{course['id']}"
+    assignments, quiz_rows, quiz_denial, discussion_rows, discussion_warnings = (
+        inventory.assignments, inventory.quizzes, inventory.quiz_denial, inventory.discussions, inventory.discussion_warnings,
     )
     by_id: dict[str, dict] = {}
     assignment_records: dict[str, dict] = {}
@@ -266,7 +307,7 @@ async def course_items(client: CanvasClient, course: dict, account_id: str, warn
 
     for kind, rows in (("quiz", quiz_rows), ("discussion", discussion_rows)):
         if kind == "quiz" and quiz_denial is not None:
-            additional = await planner_quizzes(client, course, assignment_records, linked, by_id)
+            additional = planner_quizzes(client, course, assignment_records, linked, by_id, fallback)
             assignment_count = sum(item["kind"] == "quiz" for item in assignment_records.values())
             detail = (f"{additional} additional from Planner (180 days back, 90 ahead)"
                       if additional is not None else "Planner also unavailable")
@@ -278,6 +319,7 @@ async def course_items(client: CanvasClient, course: dict, account_id: str, warn
             continue
         if kind == "discussion":
             warnings.extend(discussion_warnings)
+        standalone_quizzes = []
         for row in rows or []:
             permissions = row.get("permissions")
             if row.get("published") is False or (isinstance(permissions, dict) and permissions.get("read") is False):
@@ -306,10 +348,18 @@ async def course_items(client: CanvasClient, course: dict, account_id: str, warn
             if kind == "quiz" and row.get("quiz_type") in ("assignment", "graded_survey"):
                 warnings.append(f"{course['code']}: Some graded quizzes have no accessible assignment record.")
                 continue
-            status = "not_applicable"
             if kind == "quiz":
-                status = await quiz_status(client, f"{base}/quizzes/{ident}/submissions", account_id, warnings,
-                                           f"{course['code']} quiz submission status")
-            item = normalize(client, course, row, kind, status)
+                standalone_quizzes.append((ident, row))
+                continue
+            item = normalize(client, course, row, kind, "not_applicable")
             by_id[item["id"]] = item
+        async def standalone(ident, row):
+            quiz_warnings: list[str] = []
+            status = await quiz_status(client, f"{base}/quizzes/{ident}/submissions", account_id, quiz_warnings,
+                                       f"{course['code']} quiz submission status")
+            return normalize(client, course, row, "quiz", status), quiz_warnings
+
+        for item, quiz_warnings in await ordered_gather(*(standalone(ident, row) for ident, row in standalone_quizzes)):
+            by_id[item["id"]] = item
+            warnings.extend(quiz_warnings)
     return list(by_id.values())

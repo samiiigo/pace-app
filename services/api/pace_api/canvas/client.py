@@ -191,7 +191,7 @@ class CanvasClient:
             raise CanvasError("Canvas returned an unexpected profile.")
         return {"accountId": parse_id(profile.get("id")), "accountName": str(profile.get("name") or "Canvas student")[:300]}
 
-    async def pages(self, path: str, params: dict[str, str] | None = None,
+    async def pages(self, path: str, params: dict[str, str | list[str]] | None = None,
                     wrapper: str | None = None) -> list[dict]:
         url = str(httpx.URL(self.origin + path, params={"per_page": "100", **(params or {})}))
         visited: set[str] = set()
