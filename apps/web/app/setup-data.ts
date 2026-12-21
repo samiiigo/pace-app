@@ -21,6 +21,8 @@ export type CanvasAssignment = {
 export type CanvasConnection = {
   host: string;
   importedAt: string;
+  // Browser clock at the start of the last successful live refresh.
+  syncStartedAt?: number;
   accountId?: string;
   courseIds?: string[];
   courses?: CanvasCourse[];

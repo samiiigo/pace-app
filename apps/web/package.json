@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test:canvas": "tsc --ignoreConfig --target es2022 --module commonjs --skipLibCheck --outDir .next/canvas-test app/planner.ts app/setup-data.ts && node --test tests/*.test.cjs"
+    "test:canvas": "tsc --ignoreConfig --target es2022 --module commonjs --skipLibCheck --outDir .next/canvas-test app/planner.ts app/setup-data.ts app/canvas-sync-lock.ts && node --test tests/*.test.cjs"
   },
   "dependencies": {
     "next": "^16.5.2",

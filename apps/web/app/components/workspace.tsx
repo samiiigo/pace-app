@@ -3,16 +3,14 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { activeSessions, importCanvas, loadWorkspace, newWorkspace, workspaceKey, type Workspace } from "../planner";
 import { CanvasRequestError, syncCanvas } from "../canvas-client";
-import { setupStorageKey, type CanvasConnection, type CanvasSnapshot } from "../setup-data";
+import { setupStorageKey, type CanvasSnapshot } from "../setup-data";
+import { connectionKey, coversRefresh, withCanvasRefreshLock } from "../canvas-sync-lock";
 
 export type InboxFilters = { filter: string; query: string; course: string };
 export const defaultInboxFilters: InboxFilters = { filter: "Active", query: "", course: "" };
 
 type SyncStatus = { status: "idle" | "syncing" | "success" | "error" | "reconnect"; message: string };
 const idleSync: SyncStatus = { status: "idle", message: "" };
-function connectionKey(connection: CanvasConnection | null | undefined) {
-  return connection ? JSON.stringify([connection.host, connection.accountId, [...(connection.courseIds ?? [])].sort()]) : "";
-}
 
 type WorkspaceContext = {
   workspace: Workspace | null;
@@ -107,20 +105,37 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       return;
     }
     const key = connectionKey(connection);
+    const requestedAt = Date.now();
     const controller = new AbortController();
     inFlight.current = controller;
     setCanvasSync({ status: "syncing", message: "Refreshing Canvas coursework…" });
     try {
-      const snapshot = await syncCanvas({
-        site: connection.host, expectedAccountId: connection.accountId, courseIds: connection.courseIds,
-        refreshExisting: true,
-      }, controller.signal);
-      if (controller.signal.aborted || connectionKey(current.current?.import) !== key) return;
-      if (snapshot.host !== connection.host || snapshot.accountId !== connection.accountId) {
-        throw new Error("Canvas returned a different account. Reconnect your original account.");
-      }
-      commit(value => importCanvas(value, snapshot));
-      setCanvasSync({ status: "success", message: `Canvas synced · ${snapshot.assignments.length} items read.` });
+      await withCanvasRefreshLock(navigator.locks, controller.signal, async () => {
+        if (controller.signal.aborted || connectionKey(current.current?.import) !== key) return;
+        // An earlier check cannot satisfy a newer refresh, even if it finishes later.
+        let saved: Workspace | null = null;
+        try { saved = loadWorkspace(); } catch { /* Refresh remains available without storage. */ }
+        if (saved && coversRefresh(saved.import, key, requestedAt)) {
+          current.current = saved;
+          setWorkspace(saved);
+          setCanvasSync({ status: "success", message: "Canvas synced in another tab." });
+          return;
+        }
+        const startedAt = Date.now();
+        const snapshot = await syncCanvas({
+          site: connection.host, expectedAccountId: connection.accountId, courseIds: connection.courseIds!,
+          refreshExisting: true,
+        }, controller.signal);
+        if (controller.signal.aborted || connectionKey(current.current?.import) !== key) return;
+        if (snapshot.host !== connection.host || snapshot.accountId !== connection.accountId) {
+          throw new Error("Canvas returned a different account. Reconnect your original account.");
+        }
+        commit(value => {
+          const next = importCanvas(value, snapshot);
+          return { ...next, import: { ...next.import!, syncStartedAt: startedAt } };
+        });
+        setCanvasSync({ status: "success", message: `Canvas synced · ${snapshot.assignments.length} items read.` });
+      });
     } catch (error) {
       if (controller.signal.aborted || connectionKey(current.current?.import) !== key) return;
       const reconnect = error instanceof CanvasRequestError && (error.status === 401 || error.code === "CANVAS_ACCOUNT_MISMATCH");

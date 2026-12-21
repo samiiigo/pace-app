@@ -94,7 +94,10 @@ uvicorn pace_api.main:create_app --factory --env-file .env --reload
   expires, is revoked, or the cookie is missing. Existing imports from before
   this feature need one reconnection. **Connection settings → Remove Canvas import** forgets the saved
   connection and removes imported coursework from the local workspace; revoke
-  the Canvas token in Canvas if you no longer need it.
+  the Canvas token in Canvas if you no longer need it. On browsers supporting
+  Web Locks, refreshes from tabs on the same origin are serialized. A completed
+  check that began after a waiting reload was requested can satisfy that reload;
+  older checks cannot. Browsers without Web Locks keep single-tab protection.
 - **iOS Debug:** the existing manual import continues to accept the token each
   time. Never switch accounts within an existing imported workspace; export
   then reset if you need a different account.
@@ -127,7 +130,7 @@ subsequent Canvas state changes don't override the student's local completion.
 Missing items and courses are retained, never silently deleted. Automatic web
 sync sends `refreshExisting: true`, so courses that are no longer active do not
 block refreshing other selected courses. Newly discovered courses require opt-in
-through Manage courses.
+  through Manage courses.
 
 The integration obtains:
 
