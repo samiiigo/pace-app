@@ -84,6 +84,22 @@ def test_discovery_verifies_identity_and_follows_pages():
         assert TOKEN not in result.text
 
 
+def test_sync_logs_safe_request_metrics(caplog):
+    def handler(request):
+        response = mock_canvas(request)
+        response.headers.update({"X-Request-Cost": "2.5", "X-Rate-Limit-Remaining": "400"})
+        return response
+
+    with caplog.at_level("INFO", logger="uvicorn.error.pace.canvas"):
+        with client(handler) as api:
+            assert api.post(URL, json=sync_body()).status_code == 200
+    assert "endpoint=assignments status=200" in caplog.text
+    assert "cost=2.5 quota_remaining=400.0" in caplog.text
+    assert "mode=snapshot outcome=success courses=1 requests=7 throttles=0" in caplog.text
+    for sensitive in (TOKEN, USER, COURSE, HOST, "Read chapter 2"):
+        assert sensitive not in caplog.text
+
+
 def test_import_includes_instructions_dates_status_and_no_duplicates():
     with client() as api:
         result = api.post(URL, json=sync_body())

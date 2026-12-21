@@ -1,5 +1,8 @@
 """Read-only Canvas HTTP adapter. One credential and cookie jar per import."""
 import asyncio
+import logging
+import math
+from time import perf_counter
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any
@@ -8,6 +11,26 @@ from urllib.parse import parse_qsl, urljoin, urlsplit
 import httpx
 
 from .domain import CanvasError, parse_id
+
+logger = logging.getLogger("uvicorn.error.pace.canvas")
+
+
+def quota_header(response: httpx.Response, name: str) -> float | None:
+    try:
+        value = float(response.headers[name])
+        return value if math.isfinite(value) else None
+    except (KeyError, ValueError):
+        return None
+
+
+def endpoint_kind(url: str) -> str:
+    # Never log the actual URL, query, course/user identifiers or credentials.
+    path = urlsplit(url).path.removesuffix(".json")
+    if path == "/api/v1/planner/items":
+        return "planner"
+    return path.rsplit("/", 1)[-1] if path.rsplit("/", 1)[-1] in {
+        "profile", "courses", "assignments", "quizzes", "discussion_topics", "submissions",
+    } else "other"
 
 
 def origin_for(site: str, allowed_hosts: tuple[str, ...]) -> str:
@@ -44,21 +67,29 @@ class CanvasClient:
         self.host = urlsplit(origin).hostname
         self._http = http
         self._headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+        self.request_count = 0
+        self.rate_limit_count = 0
 
     async def get(self, url: str) -> httpx.Response:
         for attempt in range(3):
+            start = perf_counter()
+            self.request_count += 1
             try:
                 response = await self._http.get(url, headers=self._headers)
             except httpx.HTTPError:
+                logger.info("canvas.request endpoint=%s status=transport_error duration_ms=%.1f attempt=%d",
+                            endpoint_kind(url), (perf_counter() - start) * 1000, attempt + 1)
                 raise CanvasError("Pace could not reach Canvas. Try again.") from None
+            remaining = quota_header(response, "x-rate-limit-remaining")
+            logger.info("canvas.request endpoint=%s status=%d duration_ms=%.1f attempt=%d cost=%s quota_remaining=%s",
+                        endpoint_kind(url), response.status_code, (perf_counter() - start) * 1000,
+                        attempt + 1, quota_header(response, "x-request-cost"), remaining)
             if response.status_code == 401:
                 raise CanvasError("Your Canvas token is expired, revoked or invalid. Generate a new token.", 401, "CANVAS_TOKEN_INVALID")
             # Some installations report throttling as 403 with zero quota.
-            try:
-                exhausted = float(response.headers.get("x-rate-limit-remaining", "1")) <= 0
-            except ValueError:
-                exhausted = False
+            exhausted = remaining is not None and remaining <= 0
             if response.status_code == 429 or (response.status_code == 403 and exhausted):
+                self.rate_limit_count += 1
                 wait = retry_seconds(response, attempt)
                 if attempt < 2 and wait <= 8:
                     await asyncio.sleep(wait)

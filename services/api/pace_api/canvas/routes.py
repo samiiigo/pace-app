@@ -4,6 +4,7 @@ import json
 import re
 from datetime import datetime, timezone
 from typing import Literal
+from time import perf_counter
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -14,7 +15,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from ..config import Settings
-from .client import CanvasClient, origin_for
+from .client import CanvasClient, logger, origin_for
 from .domain import CanvasError
 from .coursework import course_items
 
@@ -165,10 +166,17 @@ def create_canvas_router(config: Settings, transport: httpx.AsyncBaseTransport |
                 transport=transport,
                 trust_env=False,
             ) as http:
-                data = await asyncio.wait_for(
-                    snapshot(CanvasClient(origin, token, http), body),
-                    timeout=120,
-                )
+                client = CanvasClient(origin, token, http)
+                started = perf_counter()
+                outcome = "failed"
+                try:
+                    data = await asyncio.wait_for(snapshot(client, body), timeout=120)
+                    outcome = "success"
+                finally:
+                    logger.info("canvas.sync mode=%s outcome=%s courses=%d requests=%d throttles=%d duration_ms=%.1f",
+                                "discovery" if body.courseIds is None else "snapshot", outcome,
+                                len(body.courseIds or []), client.request_count, client.rate_limit_count,
+                                (perf_counter() - started) * 1000)
                 result_type = CanvasDiscovery if body.courseIds is None else CanvasSnapshot
                 response = reply(result_type.model_validate(data).model_dump())
                 if body.remember:
