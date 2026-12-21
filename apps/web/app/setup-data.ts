@@ -30,6 +30,10 @@ export type CanvasConnection = {
 };
 
 export type CanvasSnapshot = CanvasConnection & { assignments: CanvasAssignment[] };
+export type CanvasCourseUpdate = {
+  type: "course"; host: string; accountId: string; courseId: string;
+  completed: number; total: number; assignments: CanvasAssignment[];
+};
 export type CanvasDiscovery = { host: string; accountId: string; accountName: string; courses: CanvasCourse[] };
 
 export const canvasStatusLabel = (status: CanvasSubmissionStatus | undefined, submitted: boolean) => ({

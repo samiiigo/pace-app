@@ -110,6 +110,7 @@ uvicorn pace_api.main:create_app --factory --env-file .env --reload
 | POST | `/v1/canvas/personal` | `site`, `token`, optional `expectedAccountId`: verified Canvas account and active courses |
 | POST | `/v1/canvas/personal` | Same fields plus `courseIds` and `expectedAccountId`: normalized coursework snapshot |
 | POST | `/v1/canvas/personal` | With `remember: true` on successful web import, set the encrypted cookie; later omit `token` and supply the original host/account ID |
+| POST | `/v1/canvas/personal` | Remembered refresh with `Accept: application/x-ndjson`: stream verified complete courses, followed by final metadata or an error |
 | POST | `/v1/canvas/personal/disconnect` | Clear the browser connection cookie (approved web origin only) |
 
 Course and account IDs are strings so large Canvas identifiers remain exact on
@@ -131,6 +132,14 @@ Missing items and courses are retained, never silently deleted. Automatic web
 sync sends `refreshExisting: true`, so courses that are no longer active do not
 block refreshing other selected courses. Newly discovered courses require opt-in
   through Manage courses.
+
+The web refresh negotiates a newline-delimited JSON stream, applying only
+fully read, identity-checked courses as they arrive. A final `complete` event
+updates the last-successful-sync timestamp and course metadata; an `error`
+event (or interrupted stream) keeps the old timestamp, saved coursework and
+any completed course updates. Initial imports, course selections and iOS
+retain the complete JSON snapshot contract. Unchanged course records are not
+rewritten in the browser.
 
 The integration obtains:
 

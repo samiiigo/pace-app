@@ -1,5 +1,6 @@
 """Canvas provider contract tests; no live credentials or network calls."""
 import asyncio
+import json
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -450,6 +451,74 @@ def test_remembered_connection_refreshes_new_items_without_token():
             assert api.post(URL, json=request, headers={"Origin": origin}).status_code in (401, 403)
         assert api.post(URL, json=request).status_code == 401
         assert api.post(URL, json={**request, "expectedAccountId": "99"}, headers=headers).status_code == 401
+
+
+def test_remembered_refresh_streams_validated_courses_and_finishes_without_duplicate_payload():
+    headers = {"Origin": "http://localhost:3000"}
+    with client(config=remembered_config()) as api:
+        assert api.post(URL, json=sync_body(remember=True), headers=headers).status_code == 200
+        response = api.post(URL, json={"site": HOST, "expectedAccountId": USER, "courseIds": [COURSE],
+                                     "refreshExisting": True},
+                            headers={**headers, "Accept": "application/x-ndjson"})
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("application/x-ndjson")
+        assert response.headers["cache-control"] == "no-store"
+        assert TOKEN not in response.text
+        events = [json.loads(line) for line in response.text.splitlines()]
+        course, complete = events
+        assert course["type"] == "course"
+        assert course["courseId"] == COURSE
+        assert course["completed"] == course["total"] == 1
+        assert len(course["assignments"]) == 6
+        assert complete["type"] == "complete"
+        assert complete["count"] == 6
+        assert complete["snapshot"]["assignments"] == []
+        assert complete["snapshot"]["courseIds"] == [COURSE]
+
+
+def test_stream_retains_completed_course_but_does_not_report_success_after_failure():
+    headers = {"Origin": "http://localhost:3000"}
+    fast_course_read = asyncio.Event()
+    async def handler(request):
+        path = request.url.path
+        if path == "/api/v1/courses/40/assignments":
+            await fast_course_read.wait()
+            # Allow normalization and delivery of the first course.
+            await asyncio.sleep(0.01)
+            return httpx.Response(503)
+        if path.startswith("/api/v1/courses/40/"):
+            return httpx.Response(200, json=[])
+        if path.endswith("/quizzes/21/submissions"):
+            fast_course_read.set()
+        return mock_canvas(request)
+    with client(handler, remembered_config()) as api:
+        assert api.post(URL, json=sync_body(remember=True), headers=headers).status_code == 200
+        fast_course_read.clear()
+        response = api.post(URL, json={"site": HOST, "expectedAccountId": USER, "courseIds": [COURSE, "40"],
+                                     "refreshExisting": True},
+                            headers={**headers, "Accept": "application/x-ndjson"})
+        events = [json.loads(line) for line in response.text.splitlines()]
+        assert [event["type"] for event in events] == ["course", "error"]
+        assert events[0]["courseId"] == COURSE
+        assert events[1]["status"] == 502
+
+
+def test_stream_authorizes_account_before_returning_any_coursework():
+    changed = False
+    def handler(request):
+        if changed and request.url.path == "/api/v1/users/self/profile":
+            return httpx.Response(200, json={"id": 99, "name": "Other"})
+        return mock_canvas(request)
+    headers = {"Origin": "http://localhost:3000"}
+    with client(handler, remembered_config()) as api:
+        assert api.post(URL, json=sync_body(remember=True), headers=headers).status_code == 200
+        changed = True
+        response = api.post(URL, json={"site": HOST, "expectedAccountId": USER, "courseIds": [COURSE],
+                                     "refreshExisting": True},
+                            headers={**headers, "Accept": "application/x-ndjson"})
+        events = [json.loads(line) for line in response.text.splitlines()]
+        assert len(events) == 1 and events[0]["type"] == "error"
+        assert events[0]["code"] == "CANVAS_ACCOUNT_MISMATCH"
 
 
 def test_remembered_connection_disconnect_expire_and_invalid_cookie():

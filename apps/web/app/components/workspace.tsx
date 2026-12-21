@@ -1,8 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { activeSessions, importCanvas, loadWorkspace, newWorkspace, workspaceKey, type Workspace } from "../planner";
-import { CanvasRequestError, syncCanvas } from "../canvas-client";
+import { activeSessions, importCanvas, mergeCanvasCourse, loadWorkspace, newWorkspace, workspaceKey, type Workspace } from "../planner";
+import { CanvasRequestError, refreshCanvasStream } from "../canvas-client";
 import { setupStorageKey, type CanvasSnapshot } from "../setup-data";
 import { connectionKey, coversRefresh, withCanvasRefreshLock } from "../canvas-sync-lock";
 
@@ -122,25 +122,29 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           return;
         }
         const startedAt = Date.now();
-        const snapshot = await syncCanvas({
+        const { snapshot, count } = await refreshCanvasStream({
           site: connection.host, expectedAccountId: connection.accountId, courseIds: connection.courseIds!,
           refreshExisting: true,
+        }, update => {
+          if (controller.signal.aborted || connectionKey(current.current?.import) !== key) return;
+          commit(value => mergeCanvasCourse(value, update));
+          setCanvasSync({ status: "syncing", message: `Refreshing Canvas · ${update.completed} of ${update.total} courses updated…` });
         }, controller.signal);
         if (controller.signal.aborted || connectionKey(current.current?.import) !== key) return;
-        if (snapshot.host !== connection.host || snapshot.accountId !== connection.accountId) {
+        if (connectionKey(snapshot) !== key) {
           throw new Error("Canvas returned a different account. Reconnect your original account.");
         }
         commit(value => {
           const next = importCanvas(value, snapshot);
           return { ...next, import: { ...next.import!, syncStartedAt: startedAt } };
         });
-        setCanvasSync({ status: "success", message: `Canvas synced · ${snapshot.assignments.length} items read.` });
+        setCanvasSync({ status: "success", message: `Canvas synced · ${count} items read.` });
       });
     } catch (error) {
       if (controller.signal.aborted || connectionKey(current.current?.import) !== key) return;
       const reconnect = error instanceof CanvasRequestError && (error.status === 401 || error.code === "CANVAS_ACCOUNT_MISMATCH");
       setCanvasSync({ status: reconnect ? "reconnect" : "error", message:
-        `${error instanceof Error ? error.message : "Canvas sync failed."} Previously saved coursework is still available.` });
+        `${error instanceof Error ? error.message : "Canvas sync failed."} Saved coursework and any completed course updates are still available.` });
     } finally {
       if (inFlight.current === controller) inFlight.current = null;
     }

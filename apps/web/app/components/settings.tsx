@@ -138,6 +138,7 @@ export function SettingsDetail({ screen, workspace, update, back, reset, onImpor
           {count !== undefined && <span>{count} {count === 1 ? "course" : "courses"} selected</span>}
           <span>Last synced <time dateTime={source.importedAt}>{lastSync}</time></span>
         </p>}
+        {syncing && <p className="provider-message muted" role="status">{canvasSync.message}</p>}
         {reconnect && <p className="provider-message" role="alert">Reconnect to resume automatic updates. Your coursework and study plan are saved.</p>}
         {failed && <p className="provider-message" role="alert">{canvasSync.message}</p>}
         <div className="provider-actions">

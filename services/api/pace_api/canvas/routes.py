@@ -3,7 +3,7 @@ import asyncio
 import json
 import re
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Callable, Literal
 from time import perf_counter
 from urllib.parse import urlsplit
 
@@ -11,7 +11,7 @@ from cryptography.fernet import Fernet, InvalidToken
 
 import httpx
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from ..config import Settings
@@ -104,6 +104,7 @@ def reply(data: dict, status: int = 200, retry_after: int | None = None) -> JSON
 COOKIE = "pace_canvas_connection"
 COOKIE_PATH = "/v1/canvas/personal"
 CONNECTION_TTL = 90 * 24 * 60 * 60
+STREAM_MEDIA_TYPE = "application/x-ndjson"
 
 
 def create_canvas_router(config: Settings, transport: httpx.AsyncBaseTransport | None = None) -> APIRouter:
@@ -113,6 +114,63 @@ def create_canvas_router(config: Settings, transport: httpx.AsyncBaseTransport |
 
     def approved_web(request: Request) -> bool:
         return request.headers.get("origin") in config.cors_origins
+
+    async def run_snapshot(origin, token, body, on_course=None):
+        # Dedicated credential/cookie jar and quota gate for each import.
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(12.0), follow_redirects=False, transport=transport, trust_env=False,
+        ) as http:
+            client = CanvasClient(origin, token, http, max_concurrency=config.canvas_max_concurrency)
+            started = perf_counter()
+            outcome = "failed"
+            try:
+                data = await asyncio.wait_for(snapshot(client, body, on_course), timeout=120)
+                outcome = "success"
+                return data
+            finally:
+                logger.info("canvas.sync mode=%s outcome=%s courses=%d requests=%d throttles=%d duration_ms=%.1f",
+                            "discovery" if body.courseIds is None else "snapshot", outcome,
+                            len(body.courseIds or []), client.request_count, client.rate_limit_count,
+                            (perf_counter() - started) * 1000)
+
+    async def stream_snapshot(origin, token, body):
+        queue: asyncio.Queue = asyncio.Queue()
+        completed = 0
+
+        def course_ready(host, account_id, course_id, items, total):
+            nonlocal completed
+            completed += 1
+            queue.put_nowait({"type": "course", "host": host, "accountId": account_id,
+                              "courseId": course_id, "completed": completed, "total": total,
+                              "assignments": [CanvasItem.model_validate(item).model_dump() for item in items]})
+
+        async def produce():
+            try:
+                data = CanvasSnapshot.model_validate(await run_snapshot(origin, token, body, course_ready)).model_dump()
+                count = len(data.pop("assignments"))
+                queue.put_nowait({"type": "complete", "snapshot": {**data, "assignments": []}, "count": count})
+            except CanvasError as exc:
+                queue.put_nowait({"type": "error", "error": str(exc), "status": exc.status,
+                                  "code": exc.code, "retryAfter": exc.retry_after})
+            except asyncio.TimeoutError:
+                queue.put_nowait({"type": "error", "error": "Canvas took too long. Try refreshing fewer courses at a time.",
+                                  "status": 504, "code": "CANVAS_TIMEOUT"})
+            except Exception:
+                # Do not log an exception body that could contain private coursework.
+                logger.error("canvas.stream unexpected_failure")
+                queue.put_nowait({"type": "error", "error": "Canvas sync failed. Try again.",
+                                  "status": 502, "code": "CANVAS_SYNC_FAILED"})
+
+        producer = asyncio.create_task(produce())
+        try:
+            while True:
+                event = await queue.get()
+                yield json.dumps(event, separators=(",", ":")) + "\n"
+                if event["type"] in ("complete", "error"):
+                    break
+        finally:
+            producer.cancel()
+            await asyncio.gather(producer, return_exceptions=True)
 
     @router.post("/personal/disconnect")
     async def disconnect(request: Request):
@@ -158,36 +216,24 @@ def create_canvas_router(config: Settings, transport: httpx.AsyncBaseTransport |
                     token = saved["token"]
                 except (InvalidToken, ValueError, KeyError, TypeError):
                     raise CanvasError("Your saved Canvas connection is missing or expired. Reconnect Canvas.", 401, "CANVAS_RECONNECT_REQUIRED") from None
-            # A dedicated client per import prevents cookie/credential sharing.
-            # The snapshot client shares a bounded, quota-aware concurrency gate.
-            async with httpx.AsyncClient(
-                timeout=httpx.Timeout(12.0),
-                follow_redirects=False,
-                transport=transport,
-                trust_env=False,
-            ) as http:
-                client = CanvasClient(origin, token, http, max_concurrency=config.canvas_max_concurrency)
-                started = perf_counter()
-                outcome = "failed"
-                try:
-                    data = await asyncio.wait_for(snapshot(client, body), timeout=120)
-                    outcome = "success"
-                finally:
-                    logger.info("canvas.sync mode=%s outcome=%s courses=%d requests=%d throttles=%d duration_ms=%.1f",
-                                "discovery" if body.courseIds is None else "snapshot", outcome,
-                                len(body.courseIds or []), client.request_count, client.rate_limit_count,
-                                (perf_counter() - started) * 1000)
-                result_type = CanvasDiscovery if body.courseIds is None else CanvasSnapshot
-                response = reply(result_type.model_validate(data).model_dump())
-                if body.remember:
-                    encrypted = cipher.encrypt(json.dumps({
-                        "host": data["host"], "accountId": data["accountId"],
-                        "origin": origin_header, "token": token,
-                    }).encode()).decode()
-                    response.set_cookie(COOKIE, encrypted, max_age=CONNECTION_TTL,
-                                        path=COOKIE_PATH, httponly=True, samesite="strict",
-                                        secure=request.url.scheme == "https")
-                return response
+            if (STREAM_MEDIA_TYPE in [value.strip() for value in request.headers.get("accept", "").split(",")]
+                    and body.refreshExisting and body.courseIds is not None and body.token is None):
+                # Initial import, token replacement and iOS retain atomic JSON.
+                return StreamingResponse(stream_snapshot(origin, token, body), media_type=STREAM_MEDIA_TYPE,
+                                         headers={"Cache-Control": "no-store", "Pragma": "no-cache",
+                                                  "X-Accel-Buffering": "no"})
+            data = await run_snapshot(origin, token, body)
+            result_type = CanvasDiscovery if body.courseIds is None else CanvasSnapshot
+            response = reply(result_type.model_validate(data).model_dump())
+            if body.remember:
+                encrypted = cipher.encrypt(json.dumps({
+                    "host": data["host"], "accountId": data["accountId"],
+                    "origin": origin_header, "token": token,
+                }).encode()).decode()
+                response.set_cookie(COOKIE, encrypted, max_age=CONNECTION_TTL,
+                                    path=COOKIE_PATH, httponly=True, samesite="strict",
+                                    secure=request.url.scheme == "https")
+            return response
         except CanvasError as exc:
             return reply({"error": str(exc), "code": exc.code}, exc.status, exc.retry_after)
         except asyncio.TimeoutError:
@@ -196,7 +242,8 @@ def create_canvas_router(config: Settings, transport: httpx.AsyncBaseTransport |
     return router
 
 
-async def snapshot(client: CanvasClient, body: PersonalImport) -> dict:
+async def snapshot(client: CanvasClient, body: PersonalImport,
+                   on_course: Callable | None = None) -> dict:
     account = await client.profile()
     if body.expectedAccountId and body.expectedAccountId != account["accountId"]:
         raise CanvasError("This token belongs to a different Canvas account. Use the original account or create a new workspace.", 409, "CANVAS_ACCOUNT_MISMATCH")
@@ -213,22 +260,37 @@ async def snapshot(client: CanvasClient, body: PersonalImport) -> dict:
         if not body.refreshExisting:
             raise CanvasError("Your active courses changed. Reload the course list first.", 409, "CANVAS_COURSES_CHANGED")
         warnings.append("Some selected courses are no longer active. Existing coursework was kept; review your selection in Settings.")
-    inventories = await ordered_gather(*(course_inventory(client, course) for course in chosen))
-    fallbacks = await planner_rows(client, [course["id"] for course, inventory in zip(chosen, inventories)
-                                            if inventory.quiz_denial is not None])
+    inventories = [asyncio.create_task(course_inventory(client, course)) for course in chosen]
 
-    async def read_course(course, inventory):
+    async def read_fallbacks():
+        results = await asyncio.gather(*inventories)
+        return await planner_rows(client, [course["id"] for course, inventory in zip(chosen, results)
+                                          if inventory.quiz_denial is not None])
+
+    fallback_task = asyncio.create_task(read_fallbacks())
+
+    async def read_course(course, inventory_task):
+        inventory = await inventory_task
         course_warnings: list[str] = []
+        fallback = (await fallback_task).get(course["id"]) if inventory.quiz_denial is not None else None
         items = await course_items(client, course, account["accountId"], course_warnings,
-                                   inventory, fallbacks.get(course["id"]))
+                                   inventory, fallback)
+        if on_course:
+            on_course(client.host, account["accountId"], course["id"], items, len(chosen))
         return items, course_warnings
 
-    results = await ordered_gather(*(read_course(course, inventory) for course, inventory in zip(chosen, inventories)))
+    try:
+        results = await ordered_gather(*(read_course(course, inventory) for course, inventory in zip(chosen, inventories)),
+                                       fallback_task)
+    finally:
+        for task in inventories:
+            task.cancel()
+        await asyncio.gather(*inventories, return_exceptions=True)
     items = []
-    for course_records, course_warnings in results:
+    for course_records, course_warnings in results[:-1]:
         items.extend(course_records)
         warnings.extend(course_warnings)
-    # No partially-written server state. Only a finished snapshot is returned.
+    # No partially-written server state; the full response remains atomic.
     return {
         "host": client.host,
         **account,

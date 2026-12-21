@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { newWorkspace, importCanvas } = require("../.next/canvas-test/planner.js");
+const { newWorkspace, importCanvas, mergeCanvasCourse } = require("../.next/canvas-test/planner.js");
 
 const host = "canvas.txstate.edu";
 const id = host + ":101:1";
@@ -94,4 +94,18 @@ test("new coursework appears on reload and deselected course progress is retaine
   assert.equal(selectedAssignments(reselected).length, 2);
   assert.equal(activeSessions(reselected).length, 1);
   assert.equal(reselected.assignments[0].estimate, 45);
+});
+
+test("progressive refresh preserves last successful sync and skips unchanged records", () => {
+  const original = importCanvas(newWorkspace(), snapshot);
+  original.assignments[0].estimate = 45;
+  const update = { type: "course", host, accountId, courseId: "101", completed: 1, total: 2, assignments: [item] };
+  assert.equal(mergeCanvasCourse(original, update), original);
+  const next = mergeCanvasCourse(original, { ...update, assignments: [{ ...item, title: "Edited" }] });
+  assert.equal(next.import, original.import);
+  assert.equal(next.assignments[0].estimate, 45);
+  assert.equal(next.assignments[0].title, "Edited");
+  assert.equal(mergeCanvasCourse(next, { ...update, assignments: [] }), next);
+  assert.throws(() => mergeCanvasCourse(original, { ...update, accountId: "456" }), /unexpected course/);
+  assert.throws(() => mergeCanvasCourse(original, { ...update, assignments: [{ ...item, courseId: "102" }] }), /unexpected course/);
 });

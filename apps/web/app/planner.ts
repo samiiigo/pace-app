@@ -1,4 +1,4 @@
-import { setupStorageKey, type CanvasConnection, type CanvasKind, type CanvasSubmissionStatus, type SetupData } from "./setup-data";
+import { setupStorageKey, type CanvasConnection, type CanvasCourseUpdate, type CanvasKind, type CanvasSubmissionStatus, type SetupData } from "./setup-data";
 
 export type Profile = { name: string; institution: string };
 type Hours = { start: string; end: string };
@@ -93,7 +93,7 @@ export function importCanvas(workspace: Workspace, canvas: NonNullable<SetupData
     const localId = previous?.id ?? item.id;
     const retainedSources = [...new Set([...sourceIds, ...(previous?.canvas?.sourceIds ?? [])])];
     for (const source of retainedSources) aliases.set(source, localId);
-    assignments.set(localId, {
+    const next: Assignment = {
       id: localId, title: item.title, course: item.course,
       due: item.dueAt && Number.isFinite(Date.parse(item.dueAt)) ? Date.parse(item.dueAt) : null,
       instructions: item.instructions ?? previous?.instructions ?? "", steps: previous?.steps ?? [],
@@ -102,7 +102,13 @@ export function importCanvas(workspace: Workspace, canvas: NonNullable<SetupData
         url: item.url, submitted: item.submitted, kind: item.kind, submissionStatus: item.submissionStatus, courseId: item.courseId,
         sourceIds: retainedSources,
       },
-    });
+    };
+    // Keep unchanged records reference-stable; do not rewrite or re-render
+    // coursework just because Canvas returned the same source fields.
+    const unchanged = previous && previous.title === next.title && previous.course === next.course &&
+      previous.due === next.due && previous.instructions === next.instructions &&
+      JSON.stringify(previous.canvas) === JSON.stringify(next.canvas);
+    assignments.set(localId, unchanged ? previous : next);
   }
   const connection: CanvasConnection = {
     host: canvas.host, importedAt: canvas.importedAt,
@@ -112,6 +118,21 @@ export function importCanvas(workspace: Workspace, canvas: NonNullable<SetupData
     warnings: canvas.warnings,
   };
   return { ...workspace, assignments: [...assignments.values()], import: connection };
+}
+
+export function mergeCanvasCourse(workspace: Workspace, update: CanvasCourseUpdate): Workspace {
+  const connection = workspace.import;
+  if (!connection || update.host !== connection.host || update.accountId !== connection.accountId ||
+      !connection.courseIds?.includes(update.courseId) ||
+      update.assignments.some(item => item.courseId !== update.courseId)) {
+    throw new Error("Canvas returned unexpected course data. Retry the sync.");
+  }
+  const next = importCanvas(workspace, { ...connection, assignments: update.assignments });
+  if (next.assignments.length === workspace.assignments.length &&
+      next.assignments.every((item, index) => item === workspace.assignments[index])) return workspace;
+  // A completed course is safe to merge, but only a successful full refresh
+  // may change the selected courses, sync timestamp, or warning metadata.
+  return { ...next, import: connection };
 }
 
 export function loadWorkspace(): Workspace {
