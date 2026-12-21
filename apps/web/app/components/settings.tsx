@@ -20,7 +20,7 @@ export function SettingsScreen({ workspace, update, open, activity }: SettingsPr
   open: (screen: SettingsScreenName) => void; activity: () => void;
 }) {
   const { canvasSync } = useWorkspace();
-  const connected = !!workspace.import && canvasSync.status === "success";
+  const connected = !!workspace.import && canvasSync.status !== "error" && canvasSync.status !== "reconnect";
   function exportWorkspace() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(workspace, null, 2)], { type: "application/json" }));
     const link = document.createElement("a");
@@ -43,7 +43,7 @@ export function SettingsScreen({ workspace, update, open, activity }: SettingsPr
       </Group>
       <Group title="Connections">
         <SettingLink title="Canvas LMS" detail={!workspace.import ? "Connect Canvas" : canvasSync.status === "reconnect" ? "Reconnect required" :
-          canvasSync.status === "error" ? "Sync paused" : connected ? "Connected" : "Checking connection…"} connected={connected} open={() => open("Canvas & Outlook")} />
+          canvasSync.status === "error" ? "Sync paused" : "Connected"} connected={connected} open={() => open("Canvas & Outlook")} />
         <SettingLink title="Outlook Calendar" detail="Unavailable" open={() => open("Canvas & Outlook")} />
       </Group>
       <Group title="Planning & automation">
@@ -138,7 +138,6 @@ export function SettingsDetail({ screen, workspace, update, back, reset, onImpor
           {count !== undefined && <span>{count} {count === 1 ? "course" : "courses"} selected</span>}
           <span>Last synced <time dateTime={source.importedAt}>{lastSync}</time></span>
         </p>}
-        {syncing && <p className="provider-message muted" role="status">{canvasSync.message}</p>}
         {reconnect && <p className="provider-message" role="alert">Reconnect to resume automatic updates. Your coursework and study plan are saved.</p>}
         {failed && <p className="provider-message" role="alert">{canvasSync.message}</p>}
         <div className="provider-actions">

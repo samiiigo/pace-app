@@ -108,7 +108,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const requestedAt = Date.now();
     const controller = new AbortController();
     inFlight.current = controller;
-    setCanvasSync({ status: "syncing", message: "Refreshing Canvas coursework…" });
+    setCanvasSync({ status: "syncing", message: "" });
     try {
       await withCanvasRefreshLock(navigator.locks, controller.signal, async () => {
         if (controller.signal.aborted || connectionKey(current.current?.import) !== key) return;
@@ -128,7 +128,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }, update => {
           if (controller.signal.aborted || connectionKey(current.current?.import) !== key) return;
           commit(value => mergeCanvasCourse(value, update));
-          setCanvasSync({ status: "syncing", message: `Refreshing Canvas · ${update.completed} of ${update.total} courses updated…` });
         }, controller.signal);
         if (controller.signal.aborted || connectionKey(current.current?.import) !== key) return;
         if (connectionKey(snapshot) !== key) {

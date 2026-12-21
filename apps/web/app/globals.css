@@ -220,7 +220,7 @@ small, .small, .settings-detail { font-size: 12px; line-height: 16px; font-weigh
 .badge { gap: 4px; padding: 4px 8px; font: 500 12px/16px var(--font-body); }
 .badge.green { color: light-dark(#0d4722, #b8ecc8); }
 .warning-badge { color: var(--warning-ink); background: var(--warning-bg); }
-.app-shell { grid-template-columns: 240px minmax(0, 1fr); }
+.app-shell { --sidebar-width: 240px; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
 .sidebar { background: var(--card); padding: 16px; }
 .brand { padding: 4px 8px; gap: 8px; margin-bottom: 24px; }
 .brand-mark { width: 36px; height: 36px; color: var(--on-primary); }
@@ -324,6 +324,11 @@ input.search-box { border-radius: 999px; padding-left: 44px; padding-right: 16px
 .setup-next-row > span { flex: 1; min-width: 0; }
 .setup-next-row > small { flex-shrink: 0; }
 .focus-clock { font-family: var(--font-mono); font-weight: 500; }
+@media (min-width: 768px) {
+  /* Keep navigation anchored while the document retains native rubber-banding. */
+  .sidebar { position: fixed; inset: 0 auto 0 0; width: var(--sidebar-width); height: auto; overflow-y: auto; }
+  .workspace { grid-column: 2; }
+}
 @media (max-width: 1023px) {
   .inbox-grid, .week-grid, .assignment-grid, .today-grid { grid-template-columns: 1fr; }
 }

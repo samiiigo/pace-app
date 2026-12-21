@@ -16,11 +16,11 @@ from pace_api.canvas.client import CanvasClient
 from pace_api.canvas.routes import PersonalImport, snapshot
 
 HOST = "canvas.example.edu"
-COURSES = [str(100 + i) for i in range(5)]
 USER = "7"
 
 
-async def run_once(delay, restricted, concurrency):
+async def run_once(delay, restricted, concurrency, course_count, quota):
+    courses = [str(100 + i) for i in range(course_count)]
     requests = active = peak = 0
     first_course = None
 
@@ -35,7 +35,7 @@ async def run_once(delay, restricted, concurrency):
             if path == "/api/v1/users/self/profile":
                 return httpx.Response(200, json={"id": int(USER), "name": "Synthetic student"})
             if path == "/api/v1/courses":
-                return httpx.Response(200, json=[{"id": int(c), "name": f"Course {c}"} for c in COURSES])
+                return httpx.Response(200, json=[{"id": int(c), "name": f"Course {c}"} for c in courses])
             if path == "/api/v1/planner/items":
                 contexts = request.url.params.get_list("context_codes[]")
                 return httpx.Response(200, json=[
@@ -61,10 +61,16 @@ async def run_once(delay, restricted, concurrency):
         finally:
             active -= 1
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+    async def mock_handler(request):
+        response = await handler(request)
+        if quota is not None:
+            response.headers.update({"X-Rate-Limit-Remaining": str(quota), "X-Request-Cost": "2"})
+        return response
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(mock_handler)) as http:
         kwargs = {} if concurrency is None else {"max_concurrency": concurrency}
         client = CanvasClient(f"https://{HOST}", "synthetic-token", http, **kwargs)
-        body = PersonalImport(site=HOST, expectedAccountId=USER, courseIds=COURSES)
+        body = PersonalImport(site=HOST, expectedAccountId=USER, courseIds=courses)
         started = perf_counter()
 
         def on_course(*_):
@@ -75,15 +81,16 @@ async def run_once(delay, restricted, concurrency):
         kwargs = {"on_course": on_course} if "on_course" in inspect.signature(snapshot).parameters else {}
         result = await snapshot(client, body, **kwargs)
         elapsed = perf_counter() - started
-    assert len(result["assignments"]) == 60
-    assert len({item["id"] for item in result["assignments"]}) == 60
+    assert len(result["assignments"]) == course_count * 12
+    assert len({item["id"] for item in result["assignments"]}) == course_count * 12
     assert active == 0
     return elapsed, first_course, requests, peak
 
 
 async def main(args):
     for restricted in (False, True):
-        results = [await run_once(args.delay_ms / 1000, restricted, args.concurrency) for _ in range(args.runs)]
+        results = [await run_once(args.delay_ms / 1000, restricted, args.concurrency, args.courses, args.remaining_quota)
+                   for _ in range(args.runs)]
         elapsed = statistics.median(row[0] for row in results)
         firsts = [row[1] for row in results if row[1] is not None]
         first = f"{statistics.median(firsts):.3f}s" if firsts else "not available"
@@ -97,6 +104,8 @@ if __name__ == "__main__":
     parser.add_argument("--delay-ms", type=float, default=100)
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--concurrency", type=int, choices=range(1, 5))
+    parser.add_argument("--courses", type=int, default=5, choices=range(1, 101))
+    parser.add_argument("--remaining-quota", type=float, help="Simulate Canvas rate-limit remaining headers")
     args = parser.parse_args()
     if args.delay_ms < 0 or args.runs < 1:
         parser.error("Delay must be nonnegative and runs must be positive")

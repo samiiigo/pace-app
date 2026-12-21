@@ -43,8 +43,9 @@ export function PaceScreen({ route }: { route: PaceRoute }) {
   if (!workspace.ready) return null;
 
   const visibleWorkspace = { ...workspace, assignments: selectedAssignments(workspace) };
-  const syncStatus = canvasSync.status !== "idle" && canvasSync.status !== "success" && (
-    <div className="notice split" role={canvasSync.status === "syncing" ? "status" : "alert"}>
+  // Routine refreshes run quietly; only problems requiring attention appear here.
+  const syncStatus = (canvasSync.status === "error" || canvasSync.status === "reconnect") && (
+    <div className="notice split" role="alert">
       <span>{canvasSync.message}</span>
       {canvasSync.status === "reconnect" ? <Link href={settingsPath("Canvas & Outlook")}>Review connection</Link> :
         canvasSync.status === "error" ? <button className="text-button" onClick={() => void refreshCanvas()}>Retry</button> : null}

@@ -70,25 +70,33 @@ class RequestGate:
         self.maximum = maximum
         self.window = min(2, maximum)
         self.active = 0
+        self.priority_waiting = 0
         self.healthy = 0
         self.blocked_until = 0.0
         self.changed = asyncio.Condition()
 
     @asynccontextmanager
-    async def slot(self):
+    async def slot(self, priority: bool = False):
         async with self.changed:
-            while True:
-                delay = self.blocked_until - asyncio.get_running_loop().time()
-                if delay > 0:
-                    try:
-                        await asyncio.wait_for(self.changed.wait(), timeout=delay)
-                    except asyncio.TimeoutError:
-                        pass
-                elif self.active < self.window:
-                    self.active += 1
-                    break
-                else:
-                    await self.changed.wait()
+            if priority:
+                self.priority_waiting += 1
+            try:
+                while True:
+                    delay = self.blocked_until - asyncio.get_running_loop().time()
+                    if delay > 0:
+                        try:
+                            await asyncio.wait_for(self.changed.wait(), timeout=delay)
+                        except asyncio.TimeoutError:
+                            pass
+                    elif self.active < self.window and (priority or not self.priority_waiting):
+                        self.active += 1
+                        break
+                    else:
+                        await self.changed.wait()
+            finally:
+                if priority:
+                    self.priority_waiting -= 1
+                    self.changed.notify_all()
         try:
             yield
         finally:
@@ -109,7 +117,7 @@ class RequestGate:
                 if throttled:
                     wait = retry_seconds(response, attempt)
                     self.blocked_until = max(self.blocked_until, asyncio.get_running_loop().time() + wait + random.uniform(0, 0.25))
-            elif response.is_success and remaining is not None and remaining >= max(200, 20 * cost):
+            elif (response.is_success or response.status_code in (403, 404)) and remaining is not None and remaining >= max(200, 20 * cost):
                 # Grow slowly only when Canvas actually reports healthy quota.
                 self.healthy += 1
                 if self.healthy >= 5:
@@ -133,7 +141,7 @@ async def ordered_gather(*awaitables):
 
 
 class CanvasClient:
-    def __init__(self, origin: str, token: str, http: httpx.AsyncClient, max_concurrency: int = 2):
+    def __init__(self, origin: str, token: str, http: httpx.AsyncClient, max_concurrency: int = 4):
         self.origin = origin
         self.host = urlsplit(origin).hostname
         self._http = http
@@ -144,7 +152,9 @@ class CanvasClient:
 
     async def get(self, url: str) -> httpx.Response:
         for attempt in range(3):
-            async with self.gate.slot():
+            # Finish courses whose inventories are already available rather than
+            # queueing their final quiz-status reads behind every other course.
+            async with self.gate.slot(priority=endpoint_kind(url) == "submissions"):
                 start = perf_counter()
                 self.request_count += 1
                 try:

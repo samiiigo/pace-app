@@ -59,9 +59,10 @@ from Supabase account authentication and disabled in multi-user deployments.
 
 ### Canvas refresh performance
 
-The default per-snapshot concurrency cap is two. Raise
-`PACE_CANVAS_MAX_CONCURRENCY` only after evaluating real Canvas latency,
-rate-limit headers and throttling; the hard cap is four. The browser shows
+The default per-snapshot concurrency cap is four. Requests start at two
+and only grow with healthy Canvas quota headers; lower
+`PACE_CANVAS_MAX_CONCURRENCY` if real Canvas latency or throttling warrants it.
+The browser shows
 saved coursework immediately and applies completed courses as the refresh
 streams back. It still requests fresh data on reload.
 
@@ -71,6 +72,7 @@ installed). All requests go through a mock transport with synthetic data:
 ```sh
 python tests/benchmark_canvas.py --delay-ms 100 --runs 3
 python tests/benchmark_canvas.py --delay-ms 100 --runs 3 --concurrency 1
+python tests/benchmark_canvas.py --courses 9 --delay-ms 100 --runs 3 --remaining-quota 500
 ```
 
 On a December 20, 2026 local benchmark with five courses, 60 items and
@@ -80,6 +82,21 @@ with accessible quiz lists and 1.12 seconds with restricted quiz lists
 (22 and 18 requests, respectively). These are synthetic comparison results,
 not measured Texas State Canvas latency. Actual network, pagination,
 processing time, and provider throttling will vary.
+
+With nine courses and simulated healthy quota, the four-request adaptive
+cap and priority for course-completing quiz-status requests reduced the
+median full refresh from 2.03 s to 1.32 s (accessible quiz lists) and from
+1.73 s to 1.22 s (restricted quiz lists). The first completed course with
+accessible quiz lists was ready in 0.61 s instead of 1.63 s in this mock.
+
+## Account-owned Canvas sync foundation
+
+See the [production Canvas sync architecture](../../docs/canvas-sync-architecture.md)
+for database setup, separate API/worker credentials, migration, scheduled dispatcher,
+durable operations, and the authenticated cache API. Install with
+`python -m pip install -e '.[test,sync]'` to enable it. It is optional
+and deliberately not activated until institutional OAuth and staging validation
+are complete.
 
 ## Authentication and scaling
 
@@ -93,7 +110,7 @@ processing time, and provider throttling will vary.
   sessions, passwords, or refresh tokens are stored.
 - JWTs may remain valid until expiry after signing out; sensitive account
   operations added in the future must check active sessions server-side.
-- This phase does not add database tables or sign-in screens. Existing local
+- The original auth phase did not add sign-in screens. Existing local
   planner data must not be automatically merged into a signed-in account.
   Web session cookies/CSRF and native secure session storage/PKCE are client
   integration work, not part of this API foundation.
@@ -108,11 +125,11 @@ docker run --rm --env-file .env -p 127.0.0.1:8000:8000 pace-api
 
 Deploy identical containers behind a load balancer with no session affinity.
 Use `/health/live` as the liveness probe and `/health/ready` as the startup/
-readiness probe (local process readiness, not a Supabase connectivity check).
+readiness probe (checks the source cache when account sync is configured).
 Provide runtime environment variables per deployment. Restrict
 `PACE_CORS_ORIGINS` to approved web origins and use HTTPS. Scale replicas
-independently; later, scale workers separately and apply shared ingress rate
-limits. The tests use isolated signing keys and mock Supabase and Canvas responses, so they
+independently; deploy workers separately and apply shared ingress rate
+limits before public rollout. The tests use isolated signing keys and mock Supabase and Canvas responses, so they
 do not need live user accounts or project credentials.
 
 References: [Supabase JWT verification](https://supabase.com/docs/guides/auth/jwts)

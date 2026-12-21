@@ -1,8 +1,8 @@
 """Pace's centralized HTTP API."""
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 import httpx
-from fastapi import Depends, FastAPI, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,11 +10,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from .auth import Principal, TokenVerifier, current_user
 from .config import Settings
 from .canvas.routes import create_canvas_router, reply
+from .sync.routes import create_sync_router
+from .sync.store import PostgresSyncStore
 
 
 def create_app(
     settings: Settings | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
+    sync_store=None,
 ) -> FastAPI:
     config = settings or Settings.from_env()
 
@@ -27,7 +30,13 @@ def create_app(
             transport=transport,
         ) as client:
             app.state.verifier = TokenVerifier(config, client)
-            yield
+            async with AsyncExitStack() as stack:
+                app.state.sync_store = sync_store
+                if sync_store is None and config.sync_api_dsn:
+                    app.state.sync_store = await stack.enter_async_context(
+                        PostgresSyncStore.connect(config.sync_api_dsn, config.sync_pool_size)
+                    )
+                yield
 
     app = FastAPI(title="Pace API", version="0.1.0", lifespan=lifespan)
     app.add_middleware(
@@ -36,7 +45,7 @@ def create_app(
         allow_credentials=True,
         allow_methods=["GET", "POST"],
         allow_headers=["Authorization", "Content-Type"],
-        expose_headers=["Retry-After"],
+        expose_headers=["Retry-After", "Location"],
     )
 
     @app.exception_handler(RequestValidationError)
@@ -47,6 +56,7 @@ def create_app(
         return await request_validation_exception_handler(request, exc)
 
     app.include_router(create_canvas_router(config, transport))
+    app.include_router(create_sync_router())
 
     @app.get("/health/live", tags=["health"])
     async def live():
@@ -54,6 +64,11 @@ def create_app(
 
     @app.get("/health/ready", tags=["health"])
     async def ready():
+        if config.sync_api_dsn:
+            try:
+                await app.state.sync_store.ready()
+            except Exception:
+                raise HTTPException(503, "Synchronization storage unavailable") from None
         return {"status": "ready"}
 
     @app.get("/v1/me", response_model=Principal, tags=["auth"])

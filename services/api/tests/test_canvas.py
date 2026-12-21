@@ -230,6 +230,59 @@ def test_quota_gate_reduces_concurrency_and_recovers_slowly():
     asyncio.run(exercise())
 
 
+def test_quiz_status_requests_finish_ready_courses_before_new_inventory_reads():
+    from pace_api.canvas.client import RequestGate
+
+    async def exercise():
+        gate = RequestGate(1)
+        order = []
+
+        async def queued(label, priority=False):
+            async with gate.slot(priority=priority):
+                order.append(label)
+
+        async with gate.slot():
+            inventory = asyncio.create_task(queued("inventory"))
+            await asyncio.sleep(0)
+            followup = asyncio.create_task(queued("quiz status", priority=True))
+            await asyncio.sleep(0)
+            assert gate.priority_waiting == 1
+        await asyncio.gather(inventory, followup)
+        assert order == ["quiz status", "inventory"]
+        assert gate.active == gate.priority_waiting == 0
+
+        async with gate.slot():
+            cancelled = asyncio.create_task(queued("cancelled", priority=True))
+            await asyncio.sleep(0)
+            cancelled.cancel()
+            await asyncio.gather(cancelled, return_exceptions=True)
+            assert gate.priority_waiting == 0
+        async with gate.slot():
+            assert gate.active == 1
+
+    asyncio.run(exercise())
+
+
+def test_default_gate_grows_only_on_explicit_healthy_quota():
+    from pace_api.canvas.client import RequestGate
+
+    async def exercise():
+        gate = RequestGate(CONFIG.canvas_max_concurrency)
+        assert gate.maximum == 4
+        for _ in range(12):
+            await gate.observe(httpx.Response(200), 0)
+        assert gate.window == 2
+        healthy = {"X-Rate-Limit-Remaining": "500", "X-Request-Cost": "2"}
+        for i in range(10):
+            # Ordinary optional-resource permission denials are not throttling.
+            await gate.observe(httpx.Response(403 if i % 3 == 1 else 200, headers=healthy), 0)
+        assert gate.window == 4
+        await gate.observe(httpx.Response(403, headers={"X-Rate-Limit-Remaining": "0"}), 0)
+        assert gate.window == 1
+
+    asyncio.run(exercise())
+
+
 def test_parallel_failure_cancels_siblings():
     from pace_api.canvas.client import ordered_gather
     async def exercise():

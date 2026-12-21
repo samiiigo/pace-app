@@ -171,11 +171,13 @@ bounded retries and a 120-second import deadline. Independent course and
 coursework requests run concurrently through a shared per-snapshot gate.
 It starts at two simultaneous requests (or one if configured), lowers to one
 under quota pressure, and only grows toward the configured cap when Canvas
-reports healthy quota. Keep `PACE_CANVAS_MAX_CONCURRENCY=2` until measurements
-justify increasing it (maximum four). A 429 pauses other requests in the
+reports healthy quota. The default cap is four; set
+`PACE_CANVAS_MAX_CONCURRENCY=2` to use a more conservative limit. A 429 pauses other requests in the
 snapshot, honors short Retry-After delays with jitter, or tells the user to retry
 later. Logs include endpoint categories, counts, timings, quota and throttle
 counts, without course identifiers, credentials, request URLs or coursework.
+The planner shows saved coursework and refreshes it quietly. Sync progress
+is only indicated in connection settings; actionable failures are still visible.
 An expired/revoked credential returns 401; different accounts or stale course
 selections return 409. A failed assignment page aborts the snapshot. If the
 school doesn't permit an optional quiz/discussion endpoint, Pace returns

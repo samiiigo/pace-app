@@ -31,6 +31,8 @@ Debug preview continues to use manual token entry.
 
 See the [Canvas integration guide](docs/canvas-integration.md) for setup,
 supported features, limits and how to obtain a scoped OAuth developer key from IT.
+The [production Canvas sync architecture](docs/canvas-sync-architecture.md)
+describes the optional database cache, durable queue, API and independent workers.
 
 ### Web planner
 
@@ -62,8 +64,8 @@ server. Keep credentials out of scheme files.
 Refresh with the same Canvas account to update source data without losing
 estimates, steps, sessions or recorded effort. For the preview, imported data
 remains on the device; credentials are not stored. Release builds omit the token
-flow. Institution-approved OAuth, account-scoped storage and background
-synchronization are future work.
+flow. The account-scoped source-cache and background-sync foundation is implemented;
+institution-approved OAuth and authenticated client integration are still pending.
 
 ### iOS backend integration points
 
