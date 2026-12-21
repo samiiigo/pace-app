@@ -57,6 +57,30 @@ origin. The personal token is never written to the workspace, database, or logs.
 iOS continues using per-request credentials. This endpoint is deliberately separate
 from Supabase account authentication and disabled in multi-user deployments.
 
+### Canvas refresh performance
+
+The default per-snapshot concurrency cap is two. Raise
+`PACE_CANVAS_MAX_CONCURRENCY` only after evaluating real Canvas latency,
+rate-limit headers and throttling; the hard cap is four. The browser shows
+saved coursework immediately and applies completed courses as the refresh
+streams back. It still requests fresh data on reload.
+
+Run a repeatable benchmark from `services/api` (with the test dependencies
+installed). All requests go through a mock transport with synthetic data:
+
+```sh
+python tests/benchmark_canvas.py --delay-ms 100 --runs 3
+python tests/benchmark_canvas.py --delay-ms 100 --runs 3 --concurrency 1
+```
+
+On a December 20, 2026 local benchmark with five courses, 60 items and
+100 ms simulated response latency, the original sequential implementation
+took a median of 2.24 seconds. The optimized implementation took 1.22 seconds
+with accessible quiz lists and 1.12 seconds with restricted quiz lists
+(22 and 18 requests, respectively). These are synthetic comparison results,
+not measured Texas State Canvas latency. Actual network, pagination,
+processing time, and provider throttling will vary.
+
 ## Authentication and scaling
 
 - `GET /v1/me` retrieves only the identity authenticated by the bearer token.
