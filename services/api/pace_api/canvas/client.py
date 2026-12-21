@@ -2,6 +2,8 @@
 import asyncio
 import logging
 import math
+import random
+from contextlib import asynccontextmanager
 from time import perf_counter
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -61,25 +63,97 @@ def retry_seconds(response: httpx.Response, attempt: int) -> int:
     return 2 ** attempt
 
 
+class RequestGate:
+    """One adaptive concurrency window shared by all requests in a snapshot."""
+
+    def __init__(self, maximum: int):
+        self.maximum = maximum
+        self.window = min(2, maximum)
+        self.active = 0
+        self.healthy = 0
+        self.blocked_until = 0.0
+        self.changed = asyncio.Condition()
+
+    @asynccontextmanager
+    async def slot(self):
+        async with self.changed:
+            while True:
+                delay = self.blocked_until - asyncio.get_running_loop().time()
+                if delay > 0:
+                    try:
+                        await asyncio.wait_for(self.changed.wait(), timeout=delay)
+                    except asyncio.TimeoutError:
+                        pass
+                elif self.active < self.window:
+                    self.active += 1
+                    break
+                else:
+                    await self.changed.wait()
+        try:
+            yield
+        finally:
+            async with self.changed:
+                self.active -= 1
+                self.changed.notify_all()
+
+    async def observe(self, response: httpx.Response, attempt: int) -> None:
+        remaining = quota_header(response, "x-rate-limit-remaining")
+        cost = quota_header(response, "x-request-cost") or 0
+        throttled = response.status_code == 429 or (
+            response.status_code == 403 and remaining is not None and remaining <= 0
+        )
+        async with self.changed:
+            if throttled or (remaining is not None and remaining < max(100, 10 * cost)):
+                self.window = 1
+                self.healthy = 0
+                if throttled:
+                    wait = retry_seconds(response, attempt)
+                    self.blocked_until = max(self.blocked_until, asyncio.get_running_loop().time() + wait + random.uniform(0, 0.25))
+            elif response.is_success and remaining is not None and remaining >= max(200, 20 * cost):
+                # Grow slowly only when Canvas actually reports healthy quota.
+                self.healthy += 1
+                if self.healthy >= 5:
+                    self.healthy = 0
+                    self.window = min(self.maximum, self.window + 1)
+            else:
+                self.healthy = 0
+            self.changed.notify_all()
+
+
+async def ordered_gather(*awaitables):
+    """Preserve ordering and cancel/drain sibling work on failure or cancellation."""
+    tasks = [asyncio.ensure_future(value) for value in awaitables]
+    try:
+        return await asyncio.gather(*tasks)
+    except BaseException:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
+
+
 class CanvasClient:
-    def __init__(self, origin: str, token: str, http: httpx.AsyncClient):
+    def __init__(self, origin: str, token: str, http: httpx.AsyncClient, max_concurrency: int = 2):
         self.origin = origin
         self.host = urlsplit(origin).hostname
         self._http = http
         self._headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
         self.request_count = 0
         self.rate_limit_count = 0
+        self.gate = RequestGate(max_concurrency)
 
     async def get(self, url: str) -> httpx.Response:
         for attempt in range(3):
-            start = perf_counter()
-            self.request_count += 1
-            try:
-                response = await self._http.get(url, headers=self._headers)
-            except httpx.HTTPError:
-                logger.info("canvas.request endpoint=%s status=transport_error duration_ms=%.1f attempt=%d",
-                            endpoint_kind(url), (perf_counter() - start) * 1000, attempt + 1)
-                raise CanvasError("Pace could not reach Canvas. Try again.") from None
+            async with self.gate.slot():
+                start = perf_counter()
+                self.request_count += 1
+                try:
+                    response = await self._http.get(url, headers=self._headers)
+                except httpx.HTTPError:
+                    logger.info("canvas.request endpoint=%s status=transport_error duration_ms=%.1f attempt=%d",
+                                endpoint_kind(url), (perf_counter() - start) * 1000, attempt + 1)
+                    raise CanvasError("Pace could not reach Canvas. Try again.") from None
+                await self.gate.observe(response, attempt)
             remaining = quota_header(response, "x-rate-limit-remaining")
             logger.info("canvas.request endpoint=%s status=%d duration_ms=%.1f attempt=%d cost=%s quota_remaining=%s",
                         endpoint_kind(url), response.status_code, (perf_counter() - start) * 1000,
@@ -92,7 +166,7 @@ class CanvasClient:
                 self.rate_limit_count += 1
                 wait = retry_seconds(response, attempt)
                 if attempt < 2 and wait <= 8:
-                    await asyncio.sleep(wait)
+                    # All concurrent work shares the gate's Retry-After cooldown.
                     continue
                 raise CanvasError("Canvas is rate limiting requests. Wait and refresh again.", 429, "CANVAS_RATE_LIMIT", wait)
             if response.status_code == 403:

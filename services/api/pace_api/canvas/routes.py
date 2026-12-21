@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from ..config import Settings
-from .client import CanvasClient, logger, origin_for
+from .client import CanvasClient, logger, origin_for, ordered_gather
 from .domain import CanvasError
 from .coursework import course_items
 
@@ -159,14 +159,14 @@ def create_canvas_router(config: Settings, transport: httpx.AsyncBaseTransport |
                 except (InvalidToken, ValueError, KeyError, TypeError):
                     raise CanvasError("Your saved Canvas connection is missing or expired. Reconnect Canvas.", 401, "CANVAS_RECONNECT_REQUIRED") from None
             # A dedicated client per import prevents cookie/credential sharing.
-            # Sequential calls avoid Canvas's concurrent-request quota penalty.
+            # The snapshot client shares a bounded, quota-aware concurrency gate.
             async with httpx.AsyncClient(
                 timeout=httpx.Timeout(12.0),
                 follow_redirects=False,
                 transport=transport,
                 trust_env=False,
             ) as http:
-                client = CanvasClient(origin, token, http)
+                client = CanvasClient(origin, token, http, max_concurrency=config.canvas_max_concurrency)
                 started = perf_counter()
                 outcome = "failed"
                 try:
@@ -213,9 +213,16 @@ async def snapshot(client: CanvasClient, body: PersonalImport) -> dict:
         if not body.refreshExisting:
             raise CanvasError("Your active courses changed. Reload the course list first.", 409, "CANVAS_COURSES_CHANGED")
         warnings.append("Some selected courses are no longer active. Existing coursework was kept; review your selection in Settings.")
+    async def read_course(course):
+        course_warnings: list[str] = []
+        items = await course_items(client, course, account["accountId"], course_warnings)
+        return items, course_warnings
+
+    results = await ordered_gather(*(read_course(course) for course in chosen))
     items = []
-    for course in chosen:
-        items.extend(await course_items(client, course, account["accountId"], warnings))
+    for course_records, course_warnings in results:
+        items.extend(course_records)
+        warnings.extend(course_warnings)
     # No partially-written server state. Only a finished snapshot is returned.
     return {
         "host": client.host,

@@ -19,8 +19,11 @@ class Settings:
     canvas_hosts: tuple[str, ...] = ("canvas.txstate.edu",)
 
     canvas_connection_key: str = field(default="", repr=False)
+    canvas_max_concurrency: int = 2
 
     def __post_init__(self) -> None:
+        if not 1 <= self.canvas_max_concurrency <= 4:
+            raise ValueError("PACE_CANVAS_MAX_CONCURRENCY must be between 1 and 4")
         if self.canvas_connection_key:
             try:
                 Fernet(self.canvas_connection_key.encode())
@@ -63,6 +66,7 @@ class Settings:
             supabase_url=os.environ.get("SUPABASE_URL", "").strip(),
             publishable_key=os.environ.get("SUPABASE_PUBLISHABLE_KEY", "").strip(),
             canvas_connection_key=connection_key,
+            canvas_max_concurrency=int(os.environ.get("PACE_CANVAS_MAX_CONCURRENCY", "2")),
             canvas_personal_enabled=os.environ.get("PACE_PERSONAL_CANVAS_IMPORT", "0") == "1",
             canvas_hosts=tuple(
                 host.strip().lower()

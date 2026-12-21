@@ -1,4 +1,5 @@
 """Canvas provider contract tests; no live credentials or network calls."""
+import asyncio
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -170,10 +171,7 @@ def test_rate_limit_long_retry_is_reported_without_waiting():
         assert result.headers["retry-after"] == "60"
 
 
-def test_rate_limit_short_retry_recovers(monkeypatch):
-    async def skip_sleep(_):
-        return None
-    monkeypatch.setattr("pace_api.canvas.client.asyncio.sleep", skip_sleep)
+def test_rate_limit_short_retry_recovers():
     attempts = 0
 
     def handler(request):
@@ -186,6 +184,69 @@ def test_rate_limit_short_retry_recovers(monkeypatch):
     with client(handler) as api:
         assert api.post(URL, json=body()).status_code == 200
         assert attempts == 2
+
+
+@pytest.mark.parametrize("limit", [1, 2])
+def test_independent_coursework_requests_are_bounded(limit):
+    from dataclasses import replace
+    active = peak = 0
+    async def handler(request):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        try:
+            await asyncio.sleep(0.01)
+            return mock_canvas(request)
+        finally:
+            active -= 1
+    with client(handler, replace(CONFIG, canvas_max_concurrency=limit)) as api:
+        result = api.post(URL, json=sync_body())
+        assert result.status_code == 200, result.text
+        assert len(result.json()["assignments"]) == 6
+    assert peak == limit
+    assert active == 0
+
+
+def test_quota_gate_reduces_concurrency_and_recovers_slowly():
+    from pace_api.canvas.client import RequestGate
+    async def exercise():
+        gate = RequestGate(4)
+        assert gate.window == 2
+        healthy = httpx.Response(200, headers={"X-Rate-Limit-Remaining": "500", "X-Request-Cost": "2"})
+        for _ in range(20):
+            await gate.observe(healthy, 0)
+        assert gate.window == 4
+        await gate.observe(httpx.Response(200, headers={"X-Rate-Limit-Remaining": "70"}), 0)
+        assert gate.window == 1
+        for _ in range(4):
+            await gate.observe(healthy, 0)
+        assert gate.window == 1
+        await gate.observe(healthy, 0)
+        assert gate.window == 2
+        await gate.observe(httpx.Response(429, headers={"Retry-After": "2"}), 0)
+        assert gate.window == 1
+        assert gate.blocked_until >= asyncio.get_running_loop().time() + 1.9
+    asyncio.run(exercise())
+
+
+def test_parallel_failure_cancels_siblings():
+    from pace_api.canvas.client import ordered_gather
+    async def exercise():
+        started = asyncio.Event()
+        stopped = asyncio.Event()
+        async def long_request():
+            started.set()
+            try:
+                await asyncio.sleep(30)
+            finally:
+                stopped.set()
+        async def failed_request():
+            await started.wait()
+            raise RuntimeError("request failed")
+        with pytest.raises(RuntimeError):
+            await ordered_gather(long_request(), failed_request())
+        assert stopped.is_set()
+    asyncio.run(exercise())
 
 
 def test_unsafe_pagination_and_redirect_never_followed():

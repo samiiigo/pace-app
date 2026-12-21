@@ -7,6 +7,7 @@ from html.parser import HTMLParser
 from typing import Any, TYPE_CHECKING
 
 from .domain import CanvasError, parse_id
+from .client import ordered_gather
 
 if TYPE_CHECKING:
     from .client import CanvasClient
@@ -228,7 +229,20 @@ async def planner_quizzes(
 
 async def course_items(client: CanvasClient, course: dict, account_id: str, warnings: list[str]) -> list[dict]:
     base = f"/api/v1/courses/{course['id']}"
-    assignments = await client.pages(base + "/assignments", {"include[]": "submission", "override_assignment_dates": "true"})
+    async def quizzes():
+        try:
+            return await client.pages(base + "/quizzes"), None
+        except CanvasError as exc:
+            if exc.code not in ("CANVAS_PERMISSION", "CANVAS_NOT_FOUND"):
+                raise
+            return None, exc.status
+
+    discussion_warnings: list[str] = []
+    assignments, (quiz_rows, quiz_denial), discussion_rows = await ordered_gather(
+        client.pages(base + "/assignments", {"include[]": "submission", "override_assignment_dates": "true"}),
+        quizzes(),
+        optional_pages(client, base + "/discussion_topics", discussion_warnings, f"{course['code']} discussion topics"),
+    )
     by_id: dict[str, dict] = {}
     assignment_records: dict[str, dict] = {}
     linked: dict[tuple[str, str], str] = {}
@@ -250,25 +264,20 @@ async def course_items(client: CanvasClient, course: dict, account_id: str, warn
             linked[("discussion", discussion_id)] = ident
             item["sourceIds"].append(f"{client.host}:{course['id']}:discussion:{discussion_id}")
 
-    for kind, endpoint in (("quiz", "quizzes"), ("discussion", "discussion_topics")):
-        if kind == "quiz":
-            try:
-                rows = await client.pages(base + "/" + endpoint)
-            except CanvasError as exc:
-                if exc.code not in ("CANVAS_PERMISSION", "CANVAS_NOT_FOUND"):
-                    raise
-                additional = await planner_quizzes(client, course, assignment_records, linked, by_id)
-                assignment_count = sum(item["kind"] == "quiz" for item in assignment_records.values())
-                detail = (f"{additional} additional from Planner (180 days back, 90 ahead)"
-                          if additional is not None else "Planner also unavailable")
-                warnings.append(
-                    f"{course['code']}: Quiz list unavailable ({exc.status}). "
-                    f"{assignment_count} assignment-backed quizzes; {detail}. "
-                    "Some standalone quizzes may be missing."
-                )
-                continue
-        else:
-            rows = await optional_pages(client, base + "/" + endpoint, warnings, f"{course['code']} {endpoint.replace('_', ' ')}")
+    for kind, rows in (("quiz", quiz_rows), ("discussion", discussion_rows)):
+        if kind == "quiz" and quiz_denial is not None:
+            additional = await planner_quizzes(client, course, assignment_records, linked, by_id)
+            assignment_count = sum(item["kind"] == "quiz" for item in assignment_records.values())
+            detail = (f"{additional} additional from Planner (180 days back, 90 ahead)"
+                      if additional is not None else "Planner also unavailable")
+            warnings.append(
+                f"{course['code']}: Quiz list unavailable ({quiz_denial}). "
+                f"{assignment_count} assignment-backed quizzes; {detail}. "
+                "Some standalone quizzes may be missing."
+            )
+            continue
+        if kind == "discussion":
+            warnings.extend(discussion_warnings)
         for row in rows or []:
             permissions = row.get("permissions")
             if row.get("published") is False or (isinstance(permissions, dict) and permissions.get("read") is False):
