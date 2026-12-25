@@ -1,9 +1,8 @@
 # Pace API — authentication and Canvas
 
 FastAPI is the central application API. Supabase Auth owns account registration,
-sign-in, verification, password reset, refresh and sign-out. Clients use the
-platform's Supabase SDK to obtain a session and send **only the access token**
-to the Pace API as `Authorization: Bearer <access token>`.
+sign-in, verification, password reset, refresh and sign-out. Web clients call the cookie-backed `/v1/auth` routes; the API exchanges credentials
+with Supabase Auth and returns only the verified identity. Native clients use `/v1/native-auth` to obtain Supabase sessions, store tokens securely, and send **only the access token** to account APIs as `Authorization: Bearer <access token>`. Both platforms support email and PKCE-based Google/Microsoft signin.
 
 ## Run locally
 
@@ -19,15 +18,15 @@ uvicorn pace_api.main:create_app --factory --env-file .env --reload
 ```
 
 The example uses Pace's Supabase project URL. Supply a different URL for staging.
-For projects with asymmetric RSA or EC signing keys, no API key or signing
-secret is required by this service. If the project still issues HS256 tokens, set
-`SUPABASE_PUBLISHABLE_KEY` to its publishable API key. Legacy tokens then require
+Set `SUPABASE_PUBLISHABLE_KEY` to the project's publishable key for web sign-in.
+For bearer-only clients with asymmetric RSA or EC signing keys, no API key or
+signing secret is required for token verification. Legacy HS256 tokens require
 an Auth network request; migrating to asymmetric keys is recommended for scale.
 Never use the service-role key, secret key or JWT signing secret here.
 
-Configure sign-in methods and approved redirect URLs in the existing Supabase
-dashboard. No schema change is needed for this phase. Sign in via a Supabase
-client (not through a new password endpoint in Pace) to obtain an access token.
+Configure email/password sign-in and confirmation/recovery codes in the existing
+Supabase dashboard. No schema change is needed. See the [web authentication guide](../../docs/authentication.md)
+for configuring the web login and using the current bearer-token endpoint.
 
 ```sh
 curl http://127.0.0.1:8000/health/live
@@ -110,10 +109,10 @@ are complete.
   sessions, passwords, or refresh tokens are stored.
 - JWTs may remain valid until expiry after signing out; sensitive account
   operations added in the future must check active sessions server-side.
-- The original auth phase did not add sign-in screens. Existing local
-  planner data must not be automatically merged into a signed-in account.
-  Web session cookies/CSRF and native secure session storage/PKCE are client
-  integration work, not part of this API foundation.
+- The web sign-in screens use HttpOnly, same-site cookies and exact origin checks.
+  The browser exchanges no access or refresh tokens in JavaScript.
+  Anonymous and account-scoped local workspaces remain separate. iOS keeps native sessions in Keychain and uses the system browser for social login.
+  Centralized planner persistence is still pending.
 
 ## Tests and container
 

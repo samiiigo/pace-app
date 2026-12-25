@@ -13,6 +13,7 @@ import { Icon, type IconName } from "./icons";
 import { Inbox, Today, Week } from "./planning";
 import { SettingsDetail, SettingsScreen } from "./settings";
 import { Setup } from "./setup";
+import { AccountMenu } from "./account-menu";
 import { defaultInboxFilters, useWorkspace } from "./workspace";
 
 const tabs: { name: Tab; icon: IconName }[] = [
@@ -144,7 +145,7 @@ export function PaceScreen({ route }: { route: PaceRoute }) {
         <Link className={route.kind === "activity" ? "sidebar-activity active" : "sidebar-activity"} href="/activity" aria-current={route.kind === "activity" ? "page" : undefined}>
           <Icon name="history" width={18} height={18} />Activity &amp; Sync
         </Link>
-        <div className="sidebar-profile"><strong>{workspace.profile.name || "Local workspace"}</strong><span className="muted">{workspace.profile.institution || "On this device"}</span></div>
+        <AccountMenu key={route.href} profile={workspace.profile} />
       </div>
     </aside>
     <main className={route.kind === "activity" ? "workspace workspace-activity" : route.kind === "settings" ? "workspace workspace-settings-detail" : "workspace"}>
@@ -176,6 +177,6 @@ export function PaceScreen({ route }: { route: PaceRoute }) {
     </main>
     <nav hidden={subpage} className="mobile-nav" aria-label="Main navigation">{tabs.map(item => <Link key={item.name} href={tabPaths[item.name]}
       className={tab === item.name ? "mobile-tab active" : "mobile-tab"} aria-current={tab === item.name ? "page" : undefined}>
-      <Icon name={item.icon} /><span>{item.name}</span></Link>)}</nav>
+      <Icon name={item.icon} /><span>{item.name}</span></Link>)}<AccountMenu key={route.href} profile={workspace.profile} compact /></nav>
   </div>;
 }

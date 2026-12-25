@@ -135,8 +135,12 @@ export function mergeCanvasCourse(workspace: Workspace, update: CanvasCourseUpda
   return { ...next, import: connection };
 }
 
-export function loadWorkspace(): Workspace {
-  const saved = localStorage.getItem(workspaceKey);
+export function scopedWorkspaceKey(accountId?: string) {
+  return accountId ? `${workspaceKey}.account.${accountId}` : workspaceKey;
+}
+
+export function loadWorkspace(accountId?: string): Workspace {
+  const saved = localStorage.getItem(scopedWorkspaceKey(accountId));
   if (saved) {
     const workspace = JSON.parse(saved);
     if (!workspace || typeof workspace.ready !== "boolean" || !workspace.preferences ||
@@ -145,6 +149,8 @@ export function loadWorkspace(): Workspace {
     }
     return workspace;
   }
+  // Never import an existing anonymous workspace into a signed-in account.
+  if (accountId) return newWorkspace();
   const previous = localStorage.getItem(setupStorageKey);
   const workspace = newWorkspace();
   if (!previous) return workspace;

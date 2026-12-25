@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { activeSessions, importCanvas, mergeCanvasCourse, loadWorkspace, newWorkspace, workspaceKey, type Workspace } from "../planner";
+import { activeSessions, importCanvas, mergeCanvasCourse, loadWorkspace, newWorkspace, scopedWorkspaceKey, type Workspace } from "../planner";
 import { CanvasRequestError, refreshCanvasStream } from "../canvas-client";
 import { setupStorageKey, type CanvasSnapshot } from "../setup-data";
 import { connectionKey, coversRefresh, withCanvasRefreshLock } from "../canvas-sync-lock";
@@ -35,7 +35,8 @@ export function useWorkspace() {
   return context;
 }
 
-export function WorkspaceProvider({ children }: { children: ReactNode }) {
+export function WorkspaceProvider({ children, accountId }: { children: ReactNode; accountId?: string }) {
+  const workspaceKey = scopedWorkspaceKey(accountId);
   const [inboxFilters, setInboxFilters] = useState(defaultInboxFilters);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const current = useRef<Workspace | null>(null);
@@ -52,18 +53,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (next === current.current) return;
     try {
       localStorage.setItem(workspaceKey, JSON.stringify(next));
-      localStorage.removeItem(setupStorageKey);
+      if (!accountId) localStorage.removeItem(setupStorageKey);
       setStorageError("");
     } catch {
       setStorageError("Pace couldn’t save changes in this browser. Changes are available until you close or reload this page.");
     }
     current.current = next;
     setWorkspace(next);
-  }, []);
+  }, [workspaceKey, accountId]);
 
   useEffect(() => {
     try {
-      current.current = loadWorkspace();
+      current.current = loadWorkspace(accountId);
     } catch {
       current.current = newWorkspace();
       setStorageError("Pace couldn’t read your saved workspace.");
@@ -72,7 +73,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const onStorage = (event: StorageEvent) => {
       if (event.key !== workspaceKey) return;
       try {
-        current.current = loadWorkspace();
+        current.current = loadWorkspace(accountId);
         setWorkspace(current.current);
       } catch {
         setStorageError("Pace couldn’t read the latest workspace changes.");
@@ -80,7 +81,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-  }, []);
+  }, [workspaceKey, accountId]);
 
   const cancelCanvasRefresh = useCallback(() => {
     inFlight.current?.abort();
@@ -99,7 +100,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const refreshCanvas = useCallback(async () => {
     const connection = current.current?.import;
-    if (!current.current?.ready || !connection || inFlight.current) return;
+    if (accountId || !current.current?.ready || !connection || inFlight.current) return;
     if (!connection.accountId || !connection.courseIds?.length) {
       setCanvasSync({ status: "reconnect", message: "Reconnect Canvas once to enable automatic refresh." });
       return;
@@ -114,7 +115,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (controller.signal.aborted || connectionKey(current.current?.import) !== key) return;
         // An earlier check cannot satisfy a newer refresh, even if it finishes later.
         let saved: Workspace | null = null;
-        try { saved = loadWorkspace(); } catch { /* Refresh remains available without storage. */ }
+        try { saved = loadWorkspace(accountId); } catch { /* Refresh remains available without storage. */ }
         if (saved && coversRefresh(saved.import, key, requestedAt)) {
           current.current = saved;
           setWorkspace(saved);
@@ -147,11 +148,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     } finally {
       if (inFlight.current === controller) inFlight.current = null;
     }
-  }, [commit]);
+  }, [commit, accountId]);
 
   // The provider persists across client-side routes. A real page reload mounts it,
   // starts one fresh snapshot, and merges that snapshot into the latest local plan.
-  const canvasKey = workspace?.ready ? connectionKey(workspace.import) : "";
+  const canvasKey = !accountId && workspace?.ready ? connectionKey(workspace.import) : "";
   useEffect(() => {
     if (!canvasKey) { setCanvasSync(idleSync); return; }
     if (justImported.current === canvasKey) justImported.current = "";

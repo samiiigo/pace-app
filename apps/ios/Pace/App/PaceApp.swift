@@ -3,6 +3,8 @@ import SwiftUI
 @main
 struct PaceApp: App {
     @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var auth = PaceAuth()
+    @State private var planOwner: String?
     @State private var plan: StudyPlan?
     @State private var storageError = false
 
@@ -14,12 +16,21 @@ struct PaceApp: App {
         #endif
     }
 
+    private var owner: String? {
+        if let testPlanID { return "test-" + testPlanID.uuidString }
+        if let user = auth.user { return "account-" + user.id.uuidString }
+        return auth.preview ? "preview" : nil
+    }
+
     private var file: URL {
-        let name = testPlanID?.uuidString ?? "study-plan-v1"
+        let name = testPlanID?.uuidString ?? auth.user.map { "study-plan-v1-account-" + $0.id.uuidString } ?? "study-plan-v1"
         return URL.applicationSupportDirectory.appending(path: name + ".json")
     }
 
     private func load() {
+        guard let owner else { return }
+        plan = nil
+        planOwner = nil
         do {
             try FileManager.default.createDirectory(at: URL.applicationSupportDirectory,
                                                     withIntermediateDirectories: true)
@@ -42,11 +53,13 @@ struct PaceApp: App {
                 }
                 plan = initial
             }
+            planOwner = owner
         } catch { storageError = true }
     }
 
     @discardableResult
     private func save(_ value: StudyPlan) -> Bool {
+        guard let owner, planOwner == owner else { return false }
         do {
             try JSONEncoder().encode(value).write(to: file, options: [.atomic, .completeFileProtection])
             plan = value
@@ -63,7 +76,7 @@ struct PaceApp: App {
 
     private func reset() {
         guard save(StudyPlan()) else { return }
-        if testPlanID == nil {
+        if testPlanID == nil && auth.preview {
             for key in ["paceManualAssignments", "paceAssignmentEdits", "paceFocusEffort",
                         "paceAppearance", "pacePrivateCalendarTitles"] {
                 UserDefaults.standard.removeObject(forKey: key)
@@ -78,18 +91,22 @@ struct PaceApp: App {
     }
 
     var body: some Scene {
-        let reminderUpdate = ReminderUpdate(workspaceLoaded: plan != nil, phase: scenePhase,
-                                            reminders: StudyReminder.upcoming(for: plan))
+        let reminderUpdate = ReminderUpdate(workspaceLoaded: plan != nil && planOwner == owner, phase: scenePhase,
+                                            reminders: StudyReminder.upcoming(for: planOwner == owner && owner != nil ? plan : nil))
         WindowGroup {
             Group {
-                if let plan {
+                if owner == nil {
+                    if auth.loading { ProgressView("Opening Pace…") }
+                    else { AuthScreen(auth: auth) }
+                } else if let plan, let owner, planOwner == owner {
                     if plan.setupComplete == true || skipSetupForTests {
-                        AppRouter(plan: Binding(get: { self.plan ?? plan }, set: { save($0) }), resetWorkspace: reset)
+                        AppRouter(plan: Binding(get: { self.owner == owner ? self.plan ?? plan : plan }, set: { if self.owner == owner { save($0) } }), resetWorkspace: { if self.owner == owner { reset() } })
                             .environment(\.calendar, (plan.preferences ?? PlanningPreferences()).calendar)
                             .environment(\.timeZone, (plan.preferences ?? PlanningPreferences()).timeZone)
                     } else {
                         WorkspaceSetup(profile: plan.profile ?? LocalProfile(),
                                        preferences: plan.preferences ?? PlanningPreferences()) { profile, preferences in
+                            guard self.owner == owner else { return }
                             var updated = plan
                             updated.profile = profile
                             updated.preferences = preferences
@@ -98,11 +115,22 @@ struct PaceApp: App {
                         }
                     }
                 } else {
-                    Button("Retry loading plan", action: load).onAppear(perform: load)
+                    Button("Retry loading plan", action: load)
                 }
             }
+            .environmentObject(auth)
+            .task {
+                if testPlanID == nil { await auth.restore() }
+            }
+            .task(id: owner) {
+                if owner != nil { load() }
+                else { plan = nil; planOwner = nil }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active && testPlanID == nil && auth.user != nil { Task { await auth.restore() } }
+            }
             .task(id: reminderUpdate) {
-                if reminderUpdate.phase == .active && reminderUpdate.workspaceLoaded && testPlanID == nil {
+                if reminderUpdate.phase == .active && testPlanID == nil {
                     await StudyReminder.reconcile(reminderUpdate.reminders)
                 }
             }

@@ -5,6 +5,7 @@ import { cleanProfile, PlanningEditor, ProfileFields } from "./preferences";
 import { ImportForm } from "./setup";
 import { Group, Modal } from "./ui";
 import { useWorkspace } from "./workspace";
+import { useAuth } from "./auth";
 
 export type SettingsScreenName = "Profile & account" | "Canvas & Outlook" | "Study preferences" | "Study reminders";
 
@@ -20,6 +21,7 @@ export function SettingsScreen({ workspace, update, open, activity }: SettingsPr
   open: (screen: SettingsScreenName) => void; activity: () => void;
 }) {
   const { canvasSync } = useWorkspace();
+  const { user, preview } = useAuth();
   const connected = !!workspace.import && canvasSync.status !== "error" && canvasSync.status !== "reconnect";
   function exportWorkspace() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(workspace, null, 2)], { type: "application/json" }));
@@ -34,7 +36,7 @@ export function SettingsScreen({ workspace, update, open, activity }: SettingsPr
     <header className="split"><h1>Settings</h1><button className="secondary-button compact-button" onClick={activity}><Icon name="history" width={16} height={16} />Activity</button></header>
     <div className="settings-grid">
       <Group title="Account & appearance">
-        <SettingLink title={profile.name || "Profile & account"} detail={profile.institution || "Local workspace"} open={() => open("Profile & account")} />
+        <SettingLink title={profile.name || "Profile & account"} detail={user?.email || profile.institution || "Local workspace"} open={() => open("Profile & account")} />
         <label className="settings-row">Appearance
           <select className="appearance-select" value={workspace.appearance} onChange={e => update({ appearance: e.target.value as Workspace["appearance"] })}>
             <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
@@ -42,7 +44,7 @@ export function SettingsScreen({ workspace, update, open, activity }: SettingsPr
         </label>
       </Group>
       <Group title="Connections">
-        <SettingLink title="Canvas LMS" detail={!workspace.import ? "Connect Canvas" : canvasSync.status === "reconnect" ? "Reconnect required" :
+        <SettingLink title="Canvas LMS" detail={!preview ? "Account linking unavailable" : !workspace.import ? "Connect Canvas" : canvasSync.status === "reconnect" ? "Reconnect required" :
           canvasSync.status === "error" ? "Sync paused" : "Connected"} connected={connected} open={() => open("Canvas & Outlook")} />
         <SettingLink title="Outlook Calendar" detail="Unavailable" open={() => open("Canvas & Outlook")} />
       </Group>
@@ -69,6 +71,7 @@ export function SettingsDetail({ screen, workspace, update, back, reset, onImpor
   screen: SettingsScreenName; back: () => void; reset: () => Promise<void>;
   onImport: (value: NonNullable<import("../setup-data").SetupData["canvas"]>) => void; removeImport: () => Promise<void>;
 }) {
+  const { user, preview, signOut } = useAuth();
   const [profile, setProfile] = useState(workspace.profile);
   const [importing, setImporting] = useState<"courses" | "reconnect" | null>(null);
   const { canvasSync, refreshCanvas } = useWorkspace();
@@ -112,6 +115,10 @@ export function SettingsDetail({ screen, workspace, update, back, reset, onImpor
     <button className="text-button back-button" onClick={back}><Icon name="chevron" width={16} />Settings</button>
     <h1>{screen}</h1>
     {screen === "Profile & account" && <>
+      <Group title="Account">
+        <div className="settings-row"><span>{preview ? "Local preview" : "Signed in"}<small className="settings-detail muted">{user?.email || "Development only"}</small></span></div>
+        <button className="settings-row destructive" disabled={pending} onClick={() => void perform(signOut)}>{preview ? "Exit preview" : "Sign out"}</button>
+      </Group>
       <form className="stack" onSubmit={e => { e.preventDefault(); update({ profile: cleanProfile(profile) }); back(); }}>
         <ProfileFields value={profile} change={setProfile} />
         <button className="primary-button">Save profile</button>
@@ -140,7 +147,7 @@ export function SettingsDetail({ screen, workspace, update, back, reset, onImpor
         </p>}
         {reconnect && <p className="provider-message" role="alert">Reconnect to resume automatic updates. Your coursework and study plan are saved.</p>}
         {failed && <p className="provider-message" role="alert">{canvasSync.message}</p>}
-        <div className="provider-actions">
+        {!preview ? <p className="provider-message muted">School-approved Canvas integration is not available for Pace accounts yet.</p> : <div className="provider-actions">
           {!source || reconnect
             ? <button className="primary-button" disabled={pending} onClick={() => setImporting(source ? "reconnect" : "courses")}>
               {source ? "Reconnect Canvas" : "Connect Canvas"}</button>
@@ -149,8 +156,8 @@ export function SettingsDetail({ screen, workspace, update, back, reset, onImpor
               <button className={failed ? "primary-button" : "secondary-button"} disabled={pending || syncing} onClick={() => void refreshCanvas()}>
                 <Icon name="refresh" width={17} />{syncing ? "Syncing…" : failed ? "Retry sync" : "Sync now"}</button>
             </>}
-        </div>
-        {warnings.length > 0 && <details className="provider-details">
+        </div>}
+        {preview && warnings.length > 0 && <details className="provider-details">
           <summary><Icon name="alert" width={17} /><span>{quizOnly ? "Some quizzes may be missing" : "Some coursework may be missing"}</span>
             <Icon name="chevron" width={16} /></summary>
           <div className="provider-notes">
@@ -158,7 +165,7 @@ export function SettingsDetail({ screen, workspace, update, back, reset, onImpor
             <ul>{warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
           </div>
         </details>}
-        {source && <details className="provider-details">
+        {preview && source && <details className="provider-details">
           <summary><Icon name="settings" width={17} /><span>Connection settings</span><Icon name="chevron" width={16} /></summary>
           <div className="provider-options">
             {!reconnect && <button className="text-button" disabled={pending || syncing} onClick={() => setImporting("reconnect")}>Change access token</button>}

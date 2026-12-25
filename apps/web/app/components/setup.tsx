@@ -4,6 +4,7 @@ import { importCanvas, newWorkspace, type Workspace } from "../planner";
 import { cleanProfile, PlanningFields, ProfileFields } from "./preferences";
 import { Group, Modal } from "./ui";
 import { Icon } from "./icons";
+import { useAuth } from "./auth";
 
 import { canvasAvailability, CanvasRequestError, discoverCanvas, syncCanvas } from "../canvas-client";
 
@@ -142,6 +143,8 @@ export function ImportForm({ connection, onFinish, reconnect = false }: {
 const titles = ["Welcome to Pace", "Connect Canvas", "Your study routine", "Review your setup"];
 
 export function Setup({ onFinish, finishLabel = "Open Today" }: { onFinish: (workspace: Workspace) => void; finishLabel?: string }) {
+  const { user, preview, signOut } = useAuth();
+  const [accountError, setAccountError] = useState("");
   const [draft, setDraft] = useState(newWorkspace);
   const [step, setStep] = useState(0);
   const [importing, setImporting] = useState(false);
@@ -151,7 +154,7 @@ export function Setup({ onFinish, finishLabel = "Open Today" }: { onFinish: (wor
       <div className="setup-nav">
         {step > 0 ? <button className="text-button back-button" onClick={() => setStep(step - 1)}><Icon name="chevron" width={20} />Back</button> : <span className="setup-brand"><span className="brand-mark"><Icon name="clock" width={20} /></span>Pace</span>}
         <span>Step {step + 1} of {titles.length}</span>
-        {step === 1 ? <button type="button" className="text-button" onClick={() => setStep(2)}>Skip</button> : <span aria-hidden="true" />}
+        {step === 1 ? <button type="button" className="text-button" onClick={() => setStep(2)}>Skip</button> : step === 0 ? <button type="button" className="text-button" onClick={() => void signOut().catch(error => setAccountError(error.message))}>{preview ? "Exit preview" : "Sign out"}</button> : <span aria-hidden="true" />}
       </div>
       <progress className="setup-progress" value={step + 1} max={titles.length} aria-label="Setup progress" />
       <div className="compact-stack"><h1>{titles[step]}</h1>{step === 1 && <p className="muted">Pace reads your assignments and due dates in read-only mode. We never ask for your password or submit coursework.</p>}</div>
@@ -162,10 +165,13 @@ export function Setup({ onFinish, finishLabel = "Open Today" }: { onFinish: (wor
       else onFinish({ ...draft, ready: true, profile: cleanProfile(draft.profile) });
     }}>
       {step === 0 && <>
+        {user && <p className="muted small">Signed in as {user.email}</p>}
+        {accountError && <p role="alert" className="warning">{accountError}</p>}
         <p className="group setup-card">Organize assignments, set aside study time, and track your progress on this device.</p>
         <ProfileFields value={draft.profile} change={profile => setDraft({ ...draft, profile })} />
       </>}
-      {step === 1 && <div className="setup-grid">
+      {step === 1 && !preview && <p className="group setup-card muted">School-approved Canvas account linking is not available yet. You can add assignments manually and connect Canvas when integration is ready.</p>}
+      {step === 1 && preview && <div className="setup-grid">
         <Group title="School & account">
           <div className="setup-account">
             <div className="split">

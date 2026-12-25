@@ -1,7 +1,9 @@
 import type { SVGProps } from "react";
 
-export type IconName = "today" | "inbox" | "calendar" | "settings" | "play" | "pause" | "check" | "chevron" | "clock" | "refresh" | "plus" | "book" | "chart" | "code" | "close" | "alert" | "arrow" | "sun" | "moon" | "download" | "history" | "search" | "external" | "school" | "trash";
+export type IconName = "today" | "inbox" | "calendar" | "settings" | "play" | "pause" | "check" | "chevron" | "clock" | "refresh" | "plus" | "book" | "chart" | "code" | "close" | "alert" | "arrow" | "sun" | "moon" | "download" | "history" | "search" | "external" | "school" | "trash" | "user" | "logout";
 const paths: Record<IconName, React.ReactNode> = {
+ user: <><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20v-1a7.5 7.5 0 0 1 15 0v1"/></>,
+ logout: <><path d="M10 4H5v16h5M10 12h10m-4-4 4 4-4 4"/></>,
  search: <><circle cx="10.8" cy="10.8" r="6.3"/><path d="m15.5 15.5 5 5"/></>,
  history: <><path d="M3 12a9 9 0 1 1 2.6 6.4M3 12V5m0 7h7"/><path d="M12 7v5l4 2"/></>,
  external: <><path d="M14 4h6v6m0-6-9 9M19 13v6H5V5h6"/></>,

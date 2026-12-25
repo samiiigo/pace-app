@@ -8,6 +8,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 
 from .auth import Principal, TokenVerifier, current_user
+from .web_auth import create_web_auth_router
 from .config import Settings
 from .canvas.routes import create_canvas_router, reply
 from .sync.routes import create_sync_router
@@ -30,6 +31,7 @@ def create_app(
             transport=transport,
         ) as client:
             app.state.verifier = TokenVerifier(config, client)
+            app.state.auth_http = client
             async with AsyncExitStack() as stack:
                 app.state.sync_store = sync_store
                 if sync_store is None and config.sync_api_dsn:
@@ -51,10 +53,14 @@ def create_app(
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
         # Pydantic's normal validation errors can echo raw token inputs.
+        if request.url.path.startswith(("/v1/auth/", "/v1/native-auth/")):
+            return reply({"detail": "Check your email, password and verification code."}, 422)
         if request.url.path.startswith("/v1/canvas/"):
             return reply({"error": "Check the Canvas site, token and selected courses.", "code": "CANVAS_INPUT"}, 422)
         return await request_validation_exception_handler(request, exc)
 
+    app.include_router(create_web_auth_router(config))
+    app.include_router(create_web_auth_router(config, native=True))
     app.include_router(create_canvas_router(config, transport))
     app.include_router(create_sync_router())
 

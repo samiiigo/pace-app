@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		FF0011223344556677889901 /* Auth.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0011223344556677889902 /* Auth.swift */; };
 		03C2E015EE08387ED5DCA6DF /* PaceApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85FCB142D721AEE08BB8CF5F /* PaceApp.swift */; };
 		3599A5B8AB3EC48A9D0357BB /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BDD72BFE63183A73367C4752 /* Foundation.framework */; };
 		38966096480EDBFF3FF4B056 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BDD72BFE63183A73367C4752 /* Foundation.framework */; };
@@ -35,6 +36,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		FF0011223344556677889902 /* Auth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Auth.swift; sourceTree = "<group>"; };
 		2920ECA913445A680A269B58 /* TodayView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TodayView.swift; sourceTree = "<group>"; };
 		A920ECA913445A680A269B58 /* WeekView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WeekView.swift; sourceTree = "<group>"; };
 		700DDCAC9432BDD31B28B150 /* PaceUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PaceUITests.swift; sourceTree = "<group>"; };
@@ -86,6 +88,7 @@
 			children = (
 				A8C4FA6E0FC07E4593D58C5F /* AppRouter.swift */,
 				A8C4FA6F0FC07E4593D58C5F /* CanvasImport.swift */,
+				FF0011223344556677889902 /* Auth.swift */,
 				A8C4FA700FC07E4593D58C5F /* WorkspaceSetup.swift */,
 				85FCB142D721AEE08BB8CF5F /* PaceApp.swift */,
 			);
@@ -274,6 +277,7 @@
 			files = (
 				7BDCE44B3C1C877F67ADE16B /* AppRouter.swift in Sources */,
 				7BDCE44C3C1C877F67ADE16B /* CanvasImport.swift in Sources */,
+				FF0011223344556677889901 /* Auth.swift in Sources */,
 				7BDCE44D3C1C877F67ADE16B /* WorkspaceSetup.swift in Sources */,
 				03C2E015EE08387ED5DCA6DF /* PaceApp.swift in Sources */,
 				8B966E0733FA8095D0BA5647 /* TodayView.swift in Sources */,
@@ -364,6 +368,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Pace/Info.plist;
 				"INFOPLIST_FILE[sdk=iphonesimulator*]" = "Pace/Debug-Info.plist";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -388,6 +393,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Pace/Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;

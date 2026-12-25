@@ -8,7 +8,7 @@ Open `apps/ios/Pace.xcodeproj` in Xcode, select the Pace scheme and an iOS 17 or
 
 For the Next.js client, run `npm ci` and `npm run dev` from `apps/web`.
 
-The centralized FastAPI service is in [services/api](services/api/README.md). It validates Supabase Auth access tokens for iOS, web and future Android clients. Run it separately on port 8000. The planner clients currently remain local prototypes. Their personal Canvas preview uses the same centralized API, but Canvas credentials are independent of Pace sign-in.
+The centralized FastAPI service is in [services/api](services/api/README.md). It validates Supabase Auth access tokens for iOS, web and future Android clients. Run it separately on port 8000. Web and iOS clients support email/password, Google and Microsoft sign-in through the centralized FastAPI service. See the [authentication setup guide](docs/authentication.md) to configure live sign-in. Planner data remains local and is separated by signed-in account. Canvas credentials are independent of Pace sign-in.
 
 ## Repository layout
 
@@ -19,7 +19,7 @@ Consult the [architecture plan](<docs/Pace - Canvas Study Planner Requirements a
 Run the [FastAPI service](services/api/README.md) on port 8000 and enable
 `PACE_PERSONAL_CANVAS_IMPORT=1` in its local ignored `.env`. Keep the flag off
 on public/shared deployments. In web setup or **Settings → Canvas & Outlook**,
-choose **Connect Canvas**. Use your own Texas State Canvas access token
+choose **Continue to local preview** on the development login screen, then **Connect Canvas**. Use your own Texas State Canvas access token
 and select active courses. Web sync automatically refreshes each page reload.
 Pace imports instructions, deadlines, assignments, quizzes, discussions and
 submission status into the existing Inbox, while retaining local study work.
@@ -44,7 +44,7 @@ Pace saves the web workspace in the current browser. Study reminders work while 
 
 ### iOS planner
 
-On first launch, finish the four-step setup and choose **Open Today**. Go to **Open Inbox → Add** to enter coursework. Save an assignment, open it, then choose **Schedule session**. Today shows the next unfinished session. Week lets you mark a session done or open its assignment to edit the time. Marking an assignment complete in Pace hides it from the active schedule and leaves Canvas unchanged. Reopen it from the Completed filter.
+On first launch, sign in or choose the Debug-only local preview, then finish the four-step setup and choose **Open Today**. Go to **Open Inbox → Add** to enter coursework. Save an assignment, open it, then choose **Schedule session**. Today shows the next unfinished session. Week lets you mark a session done or open its assignment to edit the time. Marking an assignment complete in Pace hides it from the active schedule and leaves Canvas unchanged. Reopen it from the Completed filter.
 
 Under **Settings → Study preferences**, choose a planning time zone, study and quiet hours, preferred breaks, session duration, daily limit and deadline buffer. The duration applies when an assignment has no estimate. Session editing flags preference violations and blocks overlap. Today and Week both support marking scheduled work complete. Active and paused Focus sessions survive relaunch.
 
@@ -55,7 +55,7 @@ The local plan lives in a protected JSON file in Application Support. On first l
 ### iOS personal import preview
 
 Run FastAPI locally on port 8000. With the Debug iOS simulator, open
-**Settings → Canvas & Outlook → Import Canvas coursework**. The simulator
+**Continue to local preview**, then **Settings → Canvas & Outlook → Import Canvas coursework**. The simulator
 defaults to the local API. To override, add `PACE_API_BASE_URL` under
 **Product → Scheme → Edit Scheme → Run → Arguments → Environment Variables**
 with the trusted API base origin only. A physical device requires a trusted HTTPS

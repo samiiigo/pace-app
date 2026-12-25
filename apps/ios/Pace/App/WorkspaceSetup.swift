@@ -7,6 +7,7 @@ struct LocalProfile: Codable, Equatable {
 }
 
 struct WorkspaceSetup: View {
+    @EnvironmentObject private var auth: PaceAuth
     let finish: (LocalProfile, PlanningPreferences) -> Void
     @State private var profile: LocalProfile
     @State private var preferences: PlanningPreferences
@@ -86,6 +87,7 @@ struct WorkspaceSetup: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 8) {
                 Button {
                     if step == .review { finish(profile.cleaned, preferences) }
                     else { move(1) }
@@ -94,6 +96,12 @@ struct WorkspaceSetup: View {
                 }
                 .controlSize(.large)
                 .buttonStyle(.borderedProminent)
+                if auth.user != nil || auth.preview {
+                    Button(auth.preview ? "Exit preview" : "Sign out") { Task { await auth.signOut() } }
+                        .font(.footnote)
+                }
+                if let error = auth.error { Text(error).font(.footnote).foregroundStyle(.red) }
+                }
                 .padding()
                 .frame(maxWidth: 620)
                 .frame(maxWidth: .infinity)
@@ -128,6 +136,7 @@ struct ProfileFields: View {
 }
 
 struct ProfileScreen: View {
+    @EnvironmentObject private var auth: PaceAuth
     @Binding var plan: StudyPlan
     let reset: () -> Void
     @State private var draft: LocalProfile
@@ -144,8 +153,14 @@ struct ProfileScreen: View {
             ProfileFields(profile: $draft)
             Section("Account") {
                 LabeledContent("Workspace", value: "On this device")
-                Text("Pace sign-in will be available when account services are connected.")
-                    .foregroundStyle(.secondary)
+                if let user = auth.user {
+                    LabeledContent("Signed in as", value: user.email ?? "Pace account")
+                    Button("Sign out", role: .destructive) { Task { await auth.signOut() } }
+                } else {
+                    Text("Local preview").foregroundStyle(.secondary)
+                    Button("Exit preview") { Task { await auth.signOut() } }
+                }
+                if let error = auth.error { Text(error).foregroundStyle(.red) }
             }
             Section("Device data") {
                 Button("Erase local workspace", role: .destructive) { confirmingReset = true }
@@ -179,14 +194,15 @@ struct ProviderAvailability: View {
 }
 
 struct ConnectionsScreen: View {
+    @EnvironmentObject private var auth: PaceAuth
     @Binding var plan: StudyPlan
 
     var body: some View {
         Form {
             ProviderAvailability()
             #if DEBUG
-            Section("Personal testing") {
-                CanvasImport(plan: $plan)
+            if auth.preview || ProcessInfo.processInfo.environment["PACE_TEST_PLAN"] != nil {
+                Section("Personal testing") { CanvasImport(plan: $plan) }
             }
             #endif
         }
