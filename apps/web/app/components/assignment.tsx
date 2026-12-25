@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { canvasKindLabel, canvasStatusLabel } from "../setup-data";
 import { dateTime, endsAt, formatDate, parseWall, sessionChecks, sessionTime, wallTime,
   type Assignment, type Session, type Step, type Target, type Workspace } from "../planner";
+import { authEndpoint } from "../auth-client";
 import { Icon } from "./icons";
 import { Group, Modal } from "./ui";
 
@@ -95,9 +96,71 @@ function StepEditor({ steps, close, save }: { steps: Step[]; close: () => void; 
 export function focusTarget(item: Assignment, session?: Session, step?: Step): Target {
   return {
     assignmentId: item.id, assignment: item.title, course: item.course,
-    title: step?.title ?? item.title, minutes: step ? null : session?.minutes ?? item.estimate,
+    title: step?.title ?? item.title, minutes: step ? step.minutes ?? null : session?.minutes ?? item.estimate,
     sessionId: session?.id, stepId: step?.id,
   };
+}
+
+type SuggestedStep = { title: string; minutes: number; evidence: string };
+
+function PlanPreview({ item, close, update }: {
+  item: Assignment; close: () => void; update: (item: Assignment) => void;
+}) {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [steps, setSteps] = useState<SuggestedStep[]>([]);
+  const [source] = useState({ title: item.title, instructions: item.instructions });
+  const changed = item.title !== source.title || item.instructions !== source.instructions;
+  const total = steps.reduce((sum, step) => sum + step.minutes, 0);
+
+  async function generate() {
+    setLoading(true);
+    setError("");
+    try {
+      const endpoint = authEndpoint();
+      if (!endpoint) throw new Error("Pace’s API is not configured.");
+      const response = await fetch(endpoint + "assignment-plan", {
+        method: "POST", credentials: "include", redirect: "error", cache: "no-store",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify(source),
+        signal: AbortSignal.timeout(45000),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.steps?.length) {
+        setError(typeof data?.detail === "string" ? data.detail : "Couldn’t generate a plan. Try again.");
+        return;
+      }
+      setSteps(data.steps);
+    } catch {
+      setError("Couldn’t reach Pace. Check your connection and try again.");
+    } finally { setLoading(false); }
+  }
+
+  return <Modal title="Plan with AI" onClose={close}>
+    <div className="compact-stack">
+      {changed ? <p role="alert">The assignment changed. Close and reopen to use the latest instructions.</p>
+        : steps.length ? <>
+          <strong>{total} min · Suggested steps</strong>
+          {steps.map((step, index) => <div key={index}>
+            <div className="split"><span className="instructions">{index + 1}. {step.title}</span><strong className="step-minutes">{step.minutes} min</strong></div>
+            <p className="muted small instructions">“{step.evidence}”</p>
+          </div>)}
+          <p className="muted small">Check the suggestions against your instructions. Applying sets the estimate to {total} min{item.steps.length ? " and replaces all steps, including completed ones" : ""}.</p>
+          <button className="primary-button" onClick={() => {
+            update({ ...item, estimate: total, steps: steps.map(step => ({ id: crypto.randomUUID(), title: step.title, minutes: step.minutes, done: false })) });
+            close();
+          }}>{item.steps.length ? "Replace steps and estimate" : "Apply plan"}</button>
+        </> : <>
+          <p>Generate a checklist and time estimate for <strong>{source.title}</strong>.</p>
+          <p className="small muted">Pace sends the assignment title and instructions to OpenRouter and its model provider. Review the suggestions before saving.</p>
+          {!source.instructions.trim() && <p className="warning">Only the title is available. Expect a general plan.</p>}
+          {error && <p role="alert" className="warning">{error}</p>}
+          <button className="primary-button" disabled={loading} onClick={generate}>
+            {loading ? "Generating plan…" : error ? "Try again" : "Generate plan"}
+          </button>
+        </>}
+      <button className="secondary-button" onClick={close}>Cancel</button>
+    </div>
+  </Modal>;
 }
 
 export function AssignmentDetail({ item, workspace, selectedSession, back, update, plan, focus, saveSession, removeSession }: {
@@ -105,7 +168,7 @@ export function AssignmentDetail({ item, workspace, selectedSession, back, updat
   update: (item: Assignment) => void; plan: (date: number) => void; focus: (target: Target) => void;
   saveSession: (session: Session) => void; removeSession: (id: string) => void;
 }) {
-  const [editor, setEditor] = useState<"assignment" | "estimate" | "steps" | "session" | "instructions" | null>(null);
+  const [editor, setEditor] = useState<"ai" | "assignment" | "estimate" | "steps" | "session" | "instructions" | null>(null);
   const [sessionDraft, setSessionDraft] = useState<Session>();
   const close = () => setEditor(null);
   const { zone } = workspace.preferences;
@@ -156,8 +219,11 @@ export function AssignmentDetail({ item, workspace, selectedSession, back, updat
         <div className="group">{item.steps.length ? item.steps.map(step =>
           <label className="settings-row step-row" key={step.id}><input type="checkbox" checked={step.done}
             onChange={() => update({ ...item, steps: item.steps.map(value => value.id === step.id ? { ...value, done: !value.done } : value) })} />
-            <span className={step.done ? "checked-step muted" : ""}>{step.title}</span></label>
-        ) : <p className="settings-row muted">No steps available</p>}</div>
+            <span className={step.done ? "checked-step muted" : ""}>{step.title}</span>
+            {step.minutes && <small className="muted step-minutes">{step.minutes} min</small>}</label>
+        ) : <p className="settings-row muted">No steps available</p>}
+          <div className="card-body"><button className="secondary-button" onClick={() => setEditor("ai")}>Plan with AI</button></div>
+        </div>
         </section>
       </div>
       <div className="stack">
@@ -176,6 +242,7 @@ export function AssignmentDetail({ item, workspace, selectedSession, back, updat
         </Group>
       </div>
     </div>
+    {editor === "ai" && <PlanPreview item={item} close={close} update={update} />}
     {editor === "assignment" && <AssignmentEditor original={item} zone={zone} close={close} save={value => { update(value); close(); }} />}
     {editor === "estimate" && <EstimateEditor estimate={item.estimate} close={close} save={estimate => { update({ ...item, estimate }); close(); }} />}
     {editor === "steps" && <StepEditor steps={item.steps} close={close} save={steps => { update({ ...item, steps }); close(); }} />}

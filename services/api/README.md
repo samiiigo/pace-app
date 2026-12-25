@@ -4,6 +4,24 @@ FastAPI is the central application API. Supabase Auth owns account registration,
 sign-in, verification, password reset, refresh and sign-out. Web clients call the cookie-backed `/v1/auth` routes; the API exchanges credentials
 with Supabase Auth and returns only the verified identity. Native clients use `/v1/native-auth` to obtain Supabase sessions, store tokens securely, and send **only the access token** to account APIs as `Authorization: Bearer <access token>`. Both platforms support email and PKCE-based Google/Microsoft signin.
 
+## Assignment planning with OpenRouter
+
+Add `OPENROUTER_API_KEY` to the API's ignored `.env` and restart the API.
+The default model is `openai/gpt-4.1-mini`. Set `OPENROUTER_MODEL` to select
+another model that supports strict JSON schema output. Signed-in web and iOS
+users can open an assignment and choose **Action plan → Plan with AI**.
+For local preview without signing in, set `PACE_LOCAL_AI=1` only on a private
+loopback development server. Leave it disabled on shared deployments.
+
+**Generate plan** sends the title and instructions through Pace to OpenRouter
+and the selected provider. Pace masks HTTP links, email addresses and long
+numbers before sending. Other identifying details can remain in the text.
+The API checks each quote against this text. Students review each proposed step
+and its time estimate before applying changes to the local assignment.
+Applying replaces existing steps and their completion state and updates the
+estimate. Each API worker allows 20 attempts per account per 24 hours in memory.
+Restarting the worker resets its counters.
+
 ## Run locally
 
 Use Python 3.10+ (3.12 matches the container).

@@ -5,7 +5,7 @@ export class AuthError extends Error {
   constructor(message: string, public code?: string) { super(message); }
 }
 
-function authEndpoint() {
+export function authEndpoint() {
   const base = process.env.NEXT_PUBLIC_PACE_API_BASE_URL ??
     (process.env.NODE_ENV === "development" ? "http://127.0.0.1:8000" : "");
   try {

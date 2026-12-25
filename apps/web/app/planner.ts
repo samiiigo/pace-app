@@ -11,7 +11,7 @@ export type Preferences = {
   cap: number;
   buffer: number;
 };
-export type Step = { id: string; title: string; done: boolean };
+export type Step = { id: string; title: string; done: boolean; minutes?: number };
 export type Assignment = {
   id: string;
   title: string;

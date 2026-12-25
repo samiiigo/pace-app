@@ -15,6 +15,16 @@ private struct NativeSession: Codable {
     var fields: [String: String] { ["accessToken": accessToken, "refreshToken": refreshToken] }
 }
 
+struct PlanSuggestion: Decodable {
+    struct Step: Decodable {
+        let title: String
+        let minutes: Int
+        let evidence: String
+    }
+    let steps: [Step]
+    var total: Int { steps.reduce(0) { $0 + $1.minutes } }
+}
+
 private struct AuthResponse: Decodable {
     let user: PaceIdentity?
     let accessToken: String?
@@ -125,6 +135,25 @@ final class PaceAuth: NSObject, ObservableObject, ASWebAuthenticationPresentatio
             throw SignInError(message: result?.detail ?? "Couldn’t complete sign-in. Try again.", code: result?.code)
         }
         return result
+    }
+
+    func suggestPlan(title: String, instructions: String) async throws -> PlanSuggestion {
+        guard let api else { throw SignInError(message: "Pace’s API is not configured.") }
+        var request = URLRequest(url: api.appending(path: "assignment-plan"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let session, !preview {
+            request.setValue("Bearer " + session.accessToken, forHTTPHeaderField: "Authorization")
+        }
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 45
+        request.httpBody = try JSONEncoder().encode(["title": title, "instructions": instructions])
+        let (bytes, response) = try await http.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            let error = try? JSONDecoder().decode(AuthResponse.self, from: bytes)
+            throw SignInError(message: error?.detail ?? "Couldn’t generate a plan. Try again.")
+        }
+        return try JSONDecoder().decode(PlanSuggestion.self, from: bytes)
     }
 
     private func accept(_ result: AuthResponse, previous: NativeSession? = nil) throws {

@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, SecretStr
 
+from .analysis import AssignmentText, analyze
 from .auth import unavailable
 from .config import Settings
 
@@ -71,10 +72,29 @@ def create_web_auth_router(config: Settings, *, native: bool = False) -> APIRout
                 raise HTTPException(403, "Use the native Pace client", headers={"Cache-Control": "no-store"})
         elif request.headers.get("origin") not in config.cors_origins:
             raise HTTPException(403, "This web origin is not approved", headers={"Cache-Control": "no-store"})
-        if not config.publishable_key:
+        if not config.publishable_key and not request.url.path.endswith("/assignment-plan"):
             raise HTTPException(503, "Pace sign-in is not configured yet", headers={"Cache-Control": "no-store"})
 
     router = APIRouter(prefix="/v1/native-auth" if native else COOKIE_PATH, tags=["native auth" if native else "web auth"], dependencies=[Depends(approved_origin)])
+
+    @router.post("/assignment-plan")
+    async def assignment_plan(request: Request, assignment: AssignmentText):
+        if native:
+            scheme, _, token = request.headers.get("authorization", "").partition(" ")
+            if scheme.lower() != "bearer":
+                token = ""
+        else:
+            token = request.cookies.get(ACCESS)
+        if token:
+            user = await request.app.state.verifier.verify(token)
+            owner = str(user.id)
+        elif (config.local_ai and request.client and request.client.host in ("127.0.0.1", "::1")
+              and request.url.hostname in ("localhost", "127.0.0.1", "::1")
+              and (native or request.headers.get("origin", "").startswith(("http://localhost:", "http://127.0.0.1:")))):
+            owner = "local-preview"
+        else:
+            return reply({"detail": "Sign in to generate a plan or enable local AI preview on the server."}, 401)
+        return reply(await analyze(request, config, owner, assignment))
 
     async def provider(request: Request, path: str, *, body=None, token=None, method="POST"):
         headers = {"apikey": config.publishable_key, "Cookie": ""}

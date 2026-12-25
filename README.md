@@ -10,6 +10,11 @@ For the Next.js client, run `npm ci` and `npm run dev` from `apps/web`.
 
 The centralized FastAPI service is in [services/api](services/api/README.md). It validates Supabase Auth access tokens for iOS, web and future Android clients. Run it separately on port 8000. Web and iOS clients support email/password, Google and Microsoft sign-in through the centralized FastAPI service. See the [authentication setup guide](docs/authentication.md) to configure live sign-in. Planner data remains local and is separated by signed-in account. Canvas credentials are independent of Pace sign-in.
 
+### AI study plans
+
+To enable **Plan with AI** on web and iOS, add `OPENROUTER_API_KEY` to
+`services/api/.env` and restart the API. See [OpenRouter setup and data sharing](services/api/README.md#assignment-planning-with-openrouter).
+
 ## Repository layout
 
 Consult the [architecture plan](<docs/Pace - Canvas Study Planner Requirements and Deployment Plan.md#repository-layout>) before adding directories. Create each directory when its first implementation file is needed.

@@ -30,9 +30,13 @@ def create_app(
             follow_redirects=False,
             transport=transport,
         ) as client:
+            app.state.analysis_usage = {}
             app.state.verifier = TokenVerifier(config, client)
             app.state.auth_http = client
             async with AsyncExitStack() as stack:
+                app.state.analysis_http = await stack.enter_async_context(
+                    httpx.AsyncClient(timeout=30, transport=transport)
+                )
                 app.state.sync_store = sync_store
                 if sync_store is None and config.sync_api_dsn:
                     app.state.sync_store = await stack.enter_async_context(
@@ -53,6 +57,8 @@ def create_app(
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
         # Pydantic's normal validation errors can echo raw token inputs.
+        if request.url.path.endswith("/assignment-plan"):
+            return reply({"detail": "Use a title up to 500 characters and instructions up to 12,000 characters."}, 422)
         if request.url.path.startswith(("/v1/auth/", "/v1/native-auth/")):
             return reply({"detail": "Check your email, password and verification code."}, 422)
         if request.url.path.startswith("/v1/canvas/"):

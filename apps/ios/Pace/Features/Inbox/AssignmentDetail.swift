@@ -20,6 +20,7 @@ struct AssignmentDetail: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var dynamicType
+    @State private var showingSuggestion = false
     @State private var editingAssignment = false
     @State private var sessionDraft: StudyTask?
     @State private var editor: Editor?
@@ -143,6 +144,18 @@ struct AssignmentDetail: View {
             SessionEditor(plan: $plan, draft: draft)
         }
         .sheet(item: $editor, content: editorSheet)
+        .sheet(isPresented: $showingSuggestion) {
+            PlanPreview(assignment: assignment, replacing: !steps.isEmpty) { suggestion in
+                var updated = edits
+                updated.steps = suggestion.steps.map {
+                    InboxAssignment.Step(id: UUID().uuidString, title: $0.title, minutes: $0.minutes)
+                }
+                updated.stepCompletion = [:]
+                updated.estimateMinutes = suggestion.total
+                edits = updated
+                showingSuggestion = false
+            }
+        }
     }
 
     private var header: some View {
@@ -227,6 +240,10 @@ struct AssignmentDetail: View {
                 }.font(.subheadline.weight(.semibold)).paceButton()
             }.padding(.horizontal, 4)
             VStack(alignment: .leading, spacing: 0) {
+                Button("Plan with AI", systemImage: "sparkles") {
+                    showingSuggestion = true
+                }.padding(16)
+                Divider()
                 if steps.isEmpty {
                     Text("No steps available").foregroundStyle(palette.secondary).padding(16)
                 }
@@ -501,6 +518,68 @@ private struct SessionEditor: View {
         if remove ? saved == nil : saved?.startsAt == draft.startsAt && saved?.minutes == draft.minutes
             && saved?.isPinned == draft.isPinned {
             dismiss()
+        }
+    }
+}
+
+private struct PlanPreview: View {
+    let assignment: InboxAssignment
+    let replacing: Bool
+    let apply: (PlanSuggestion) -> Void
+
+    @EnvironmentObject private var auth: PaceAuth
+    @Environment(\.dismiss) private var dismiss
+    @State private var suggestion: PlanSuggestion?
+    @State private var loading = false
+    @State private var problem: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let suggestion {
+                    Section("Suggested steps · \(suggestion.total) min") {
+                        ForEach(suggestion.steps.indices, id: \.self) { index in
+                            let step = suggestion.steps[index]
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(verbatim: step.title).font(.headline)
+                                Text("\(step.minutes) min").font(.subheadline)
+                                Text(verbatim: "“" + step.evidence + "”").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    Section {
+                        Text(replacing ? "Applying replaces all steps, including completed ones, and updates the estimate." : "Applying saves these steps and updates the estimate.")
+                        Button(replacing ? "Replace steps and estimate" : "Apply plan") { apply(suggestion) }
+                    }
+                } else {
+                    Section {
+                        Text(assignment.title).font(.headline)
+                        Text("Pace sends the assignment title and instructions to OpenRouter and its model provider. Review the suggested steps and estimate before saving.")
+                        if assignment.instructions?.isEmpty != false {
+                            Text("Only the title is available. Expect a general plan.").foregroundStyle(.secondary)
+                        }
+                        if let problem { Text(problem).foregroundStyle(.red) }
+                        if loading {
+                            ProgressView("Generating plan…")
+                        } else {
+                            Button(problem == nil ? "Generate plan" : "Try again") { loading = true }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Plan with AI")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .task(id: loading) {
+                guard loading else { return }
+                problem = nil
+                defer { loading = false }
+                do {
+                    suggestion = try await auth.suggestPlan(title: assignment.title, instructions: assignment.instructions ?? "")
+                } catch {
+                    problem = error.localizedDescription
+                }
+            }
         }
     }
 }

@@ -24,6 +24,9 @@ class Settings:
     sync_worker_dsn: str = field(default="", repr=False)
     sync_credential_key: str = field(default="", repr=False)
     sync_pool_size: int = 4
+    openrouter_key: str = field(default="", repr=False)
+    openrouter_model: str = "openai/gpt-4.1-mini"
+    local_ai: bool = False
 
     def __post_init__(self) -> None:
         if not 1 <= self.canvas_max_concurrency <= 4:
@@ -75,6 +78,9 @@ class Settings:
             connection_key = (dotenv_values(local_env).get("PACE_CANVAS_CONNECTION_KEY") or "").strip()
         return cls(
             supabase_url=os.environ.get("SUPABASE_URL", "").strip(),
+            openrouter_key=os.environ.get("OPENROUTER_API_KEY", "").strip(),
+            openrouter_model=os.environ.get("OPENROUTER_MODEL", "").strip() or "openai/gpt-4.1-mini",
+            local_ai=os.environ.get("PACE_LOCAL_AI") == "1",
             publishable_key=os.environ.get("SUPABASE_PUBLISHABLE_KEY", "").strip(),
             canvas_connection_key=connection_key,
             sync_api_dsn=os.environ.get("PACE_SYNC_API_DSN", "").strip(),
