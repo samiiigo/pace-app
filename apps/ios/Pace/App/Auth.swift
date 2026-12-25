@@ -16,6 +16,7 @@ private struct NativeSession: Codable {
 }
 
 struct PlanSuggestion: Decodable {
+    let guide: StudyGuide
     struct Step: Decodable {
         let title: String
         let minutes: Int

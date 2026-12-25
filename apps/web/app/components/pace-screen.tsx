@@ -127,7 +127,7 @@ export function PaceScreen({ route }: { route: PaceRoute }) {
   if (route.kind === "focus") return <main className="standalone">
     {storageStatus}
     {focus
-      ? <FocusScreen focus={focus} change={activeFocus => update({ activeFocus })} save={saveEffort} close={closeFocus} />
+      ? <FocusScreen item={workspace.assignments.find(value => value.id === focus.target.assignmentId)} focus={focus} change={activeFocus => update({ activeFocus })} save={saveEffort} close={closeFocus} />
       : <div className="stack"><h1>Focus</h1><p className="muted">No active Focus session.</p>
         <Link className="secondary-button" href={route.back} replace>Back to planner</Link></div>}
   </main>;

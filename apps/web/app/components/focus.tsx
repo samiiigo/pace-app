@@ -1,3 +1,5 @@
+import { Overview } from "./study-guide";
+import type { Assignment } from "../planner";
 import { useEffect, useState } from "react";
 import { elapsedSeconds, pauseFocus, type Focus } from "../planner";
 import { Icon } from "./icons";
@@ -18,8 +20,8 @@ function MinutesForm({ label, initial, action, save }: { label: string; initial:
   </form>;
 }
 
-export function FocusScreen({ focus, change, save, close }: {
-  focus: Focus; change: (value: Focus) => void; save: (minutes: number, seconds: number | null) => void; close: () => void;
+export function FocusScreen({ item, focus, change, save, close }: {
+  item?: Assignment; focus: Focus; change: (value: Focus) => void; save: (minutes: number, seconds: number | null) => void; close: () => void;
 }) {
   const [now, setNow] = useState(Date.now);
   const [manual, setManual] = useState(false);
@@ -43,6 +45,7 @@ export function FocusScreen({ focus, change, save, close }: {
         <span className="course-icon blue"><Icon name="book" /></span>
         <strong className="accent">{focus.target.course} · {focus.target.assignment}</strong>
         <h2>{focus.target.title}</h2>
+        {item && <Overview item={item} />}
       </div>
       <section className="group timer-card">
         <span className={running ? "badge focus-state" : "badge neutral"}>{running ? "● Focusing" : "Paused"}</span>

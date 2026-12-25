@@ -83,6 +83,7 @@ struct FocusEffort: Identifiable, Codable {
 }
 
 struct FocusView: View {
+    var guide: StudyGuide? = nil
     @Binding var focus: ActiveFocus?
     let onSave: (Int, Int?) -> Void
 
@@ -155,6 +156,7 @@ struct FocusView: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(palette.accent)
             Text(target.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            if let guide { StudyOverview(guide: guide) }
         }
         .multilineTextAlignment(.center)
     }

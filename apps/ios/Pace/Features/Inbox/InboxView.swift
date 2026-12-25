@@ -182,6 +182,7 @@ struct InboxView: View {
                 Text(assignment.title)
                     .font(.headline)
                     .foregroundStyle(.primary)
+                StudyOverview(guide: plan.guide(for: assignment))
                 Text(summary(for: assignment))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(palette.secondary)

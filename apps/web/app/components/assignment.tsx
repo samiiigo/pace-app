@@ -1,3 +1,5 @@
+import { studySource, type StudyGuide } from "../study";
+import { StudyCard } from "./study-guide";
 import { useMemo, useState } from "react";
 import { canvasKindLabel, canvasStatusLabel } from "../setup-data";
 import { dateTime, endsAt, formatDate, parseWall, sessionChecks, sessionTime, wallTime,
@@ -19,6 +21,8 @@ export function AssignmentEditor({ original, zone, save, close }: {
     <form className="form-fields" onSubmit={e => {
       e.preventDefault();
       save({
+        notes: original?.notes,
+        guide: title.trim() === original?.title && instructions.trim() === original.instructions ? original.guide : undefined,
         id: original?.id ?? crypto.randomUUID(), steps: original?.steps ?? [], estimate: original?.estimate ?? null,
         done: original?.done ?? false, title: title.trim(), course: course.trim(), instructions: instructions.trim(), due: deadline,
       });
@@ -109,8 +113,9 @@ function PlanPreview({ item, close, update }: {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [steps, setSteps] = useState<SuggestedStep[]>([]);
-  const [source] = useState({ title: item.title, instructions: item.instructions });
-  const changed = item.title !== source.title || item.instructions !== source.instructions;
+  const [guide, setGuide] = useState<StudyGuide>();
+  const [source] = useState({ title: item.title, instructions: studySource(item) });
+  const changed = item.title !== source.title || studySource(item) !== source.instructions;
   const total = steps.reduce((sum, step) => sum + step.minutes, 0);
 
   async function generate() {
@@ -125,10 +130,11 @@ function PlanPreview({ item, close, update }: {
         signal: AbortSignal.timeout(45000),
       });
       const data = await response.json().catch(() => null);
-      if (!response.ok || !data?.steps?.length) {
+      if (!response.ok || !data?.steps?.length || !data.guide) {
         setError(typeof data?.detail === "string" ? data.detail : "Couldn’t generate a plan. Try again.");
         return;
       }
+      setGuide(data.guide);
       setSteps(data.steps);
     } catch {
       setError("Couldn’t reach Pace. Check your connection and try again.");
@@ -138,20 +144,31 @@ function PlanPreview({ item, close, update }: {
   return <Modal title="Plan with AI" onClose={close}>
     <div className="compact-stack">
       {changed ? <p role="alert">The assignment changed. Close and reopen to use the latest instructions.</p>
-        : steps.length ? <>
+        : steps.length && guide ? <>
+          <strong>Complexity {guide.complexity}/10</strong>
+          <p>{guide.summary}</p>
+          <p className="small muted">{guide.rationale}</p>
+          <details className="guide-notes"><summary>Study notes and example</summary>
+            {guide.concepts.map((text, i) => <p key={i}>{text}</p>)}<p>{guide.example}</p>
+            {guide.missing.map((text, i) => <p key={i}>{text}</p>)}
+          </details>
           <strong>{total} min · Suggested steps</strong>
           {steps.map((step, index) => <div key={index}>
             <div className="split"><span className="instructions">{index + 1}. {step.title}</span><strong className="step-minutes">{step.minutes} min</strong></div>
             <p className="muted small instructions">“{step.evidence}”</p>
           </div>)}
+          <button className="secondary-button" onClick={() => {
+            update({ ...item, guide });
+            close();
+          }}>Save study guide only</button>
           <p className="muted small">Check the suggestions against your instructions. Applying sets the estimate to {total} min{item.steps.length ? " and replaces all steps, including completed ones" : ""}.</p>
           <button className="primary-button" onClick={() => {
-            update({ ...item, estimate: total, steps: steps.map(step => ({ id: crypto.randomUUID(), title: step.title, minutes: step.minutes, done: false })) });
+            update({ ...item, guide, estimate: total, steps: steps.map(step => ({ id: crypto.randomUUID(), title: step.title, minutes: step.minutes, done: false })) });
             close();
           }}>{item.steps.length ? "Replace steps and estimate" : "Apply plan"}</button>
         </> : <>
-          <p>Generate a checklist and time estimate for <strong>{source.title}</strong>.</p>
-          <p className="small muted">Pace sends the assignment title and instructions to OpenRouter and its model provider. Review the suggestions before saving.</p>
+          <p>Generate study notes, a checklist and time estimate for <strong>{source.title}</strong>.</p>
+          <p className="small muted">Pace sends the assignment title, instructions and saved study material to OpenRouter and its model provider. Review the suggestions before saving.</p>
           {!source.instructions.trim() && <p className="warning">Only the title is available. Expect a general plan.</p>}
           {error && <p role="alert" className="warning">{error}</p>}
           <button className="primary-button" disabled={loading} onClick={generate}>
@@ -208,6 +225,8 @@ export function AssignmentDetail({ item, workspace, selectedSession, back, updat
     </div>
     <div className="assignment-grid">
       <div className="stack">
+        <StudyCard item={item} update={update} generate={() => setEditor("ai")}
+          deadline={item.due === null ? "" : "Due " + formatDate(item.due, zone, dateTime)} />
         <Group title="Assignment instructions">
           <div className="card-body compact-stack">
             {item.instructions ? <p className="instructions">{item.instructions}</p>
@@ -222,7 +241,6 @@ export function AssignmentDetail({ item, workspace, selectedSession, back, updat
             <span className={step.done ? "checked-step muted" : ""}>{step.title}</span>
             {step.minutes && <small className="muted step-minutes">{step.minutes} min</small>}</label>
         ) : <p className="settings-row muted">No steps available</p>}
-          <div className="card-body"><button className="secondary-button" onClick={() => setEditor("ai")}>Plan with AI</button></div>
         </div>
         </section>
       </div>

@@ -39,6 +39,7 @@ private struct TaskGroup: View {
     @Environment(\.calendar) private var calendar
     let tasks: [StudyTask]
     let events: [BusyEvent]
+    let plan: StudyPlan
     @Binding var completed: Set<StudyTask.ID>
     let onSelect: (StudyTask) -> Void
 
@@ -94,6 +95,7 @@ private struct TaskGroup: View {
                                           systemImage: task.isPinned == true ? "pin.fill" : draft ? "sparkles" : "checkmark.circle.fill")
                                         .font(.caption.bold()).foregroundStyle(draft ? Color.indigo : Color.green)
                                     Text(task.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color(uiColor: .label))
+                                    StudyOverview(guide: plan.guide(for: task))
                                     Text("\(task.time(in: calendar)) · \(task.course) · \(task.minutes) min").font(.caption).foregroundStyle(Color(uiColor: .secondaryLabel))
                                 }
                                 Spacer(minLength: 2)
@@ -216,7 +218,7 @@ struct WeekView: View {
                 if sessions.isEmpty && busy.isEmpty {
                     Text("Nothing scheduled this day.").foregroundStyle(.secondary)
                 } else {
-                    TaskGroup(tasks: sessions, events: busy, completed: $plan.completed, onSelect: onSelect)
+                    TaskGroup(tasks: sessions, events: busy, plan: plan, completed: $plan.completed, onSelect: onSelect)
                 }
             }
         }
@@ -238,6 +240,7 @@ struct WeekView: View {
                         Button { onAssignment(item.id) } label: {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(item.title).font(.subheadline.bold())
+                                    StudyOverview(guide: plan.guide(for: item))
                                 Text(item.course + " · " + (item.dueAt?.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, timeZone: calendar.timeZone)) ?? "Undated"))
                                     .font(.caption).foregroundStyle(.secondary)
                                 if let minutes = item.unscheduledMinutes, minutes > 0 {

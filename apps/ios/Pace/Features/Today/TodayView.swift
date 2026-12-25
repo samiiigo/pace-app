@@ -221,6 +221,7 @@ struct TodayView: View {
                     Button { onSelect(task) } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(task.title).font(.subheadline.weight(.semibold))
+                            StudyOverview(guide: plan.guide(for: task))
                             Text("\(task.time(in: calendar)) · \(task.course) · \(task.minutes) min")
                                 .font(.footnote).foregroundStyle(palette.secondary)
                         }
@@ -338,6 +339,7 @@ struct TodayView: View {
                     }.font(.system(size: captionSize))
                     Text(task.title).font(.system(size: titleSize, weight: .semibold))
                         .fixedSize(horizontal: false, vertical: true)
+                    StudyOverview(guide: plan.guide(for: task))
                 }
 
                 let remaining = tasks.filter {

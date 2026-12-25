@@ -1,3 +1,4 @@
+import { Overview } from "./study-guide";
 import { useState } from "react";
 import { canvasKindLabel, canvasStatusLabel } from "../setup-data";
 import { dateKey, dateTime, dayLabel, formatDate, fullDay, sessionTime, shiftDay,
@@ -21,7 +22,7 @@ function Agenda({ sessions, assignments, zone, open, toggle, week = false, edit 
       <button className="task-content" onClick={() => open(item.id, session.id)}>
         <span className="task-copy">
           {week && <span className="success-text small"><Icon name="check" width={14} /> {session.done ? "Complete" : "Scheduled"}{session.pinned && " · Pinned"}</span>}
-          <span className="task-title">{item.title}</span>
+          <span className="task-title">{item.title}</span><Overview item={item} />
           <span className="muted small">{sessionTime(session, zone)} · {item.course} · {session.minutes} min</span>
         </span>
         {!edit && <Icon name="chevron" className="muted" width={20} />}
@@ -55,7 +56,7 @@ export function Today({ workspace, sessions, today, open, toggle, inbox, week, a
       <div className="split"><h2 className="group-heading">Up next</h2><span className="small muted">{sessionTime(next, zone)}</span></div>
       <article className="group card-body compact-stack">
         <div><p className="small"><strong className="accent">{item.course}</strong>{item.due !== null && <span className="muted"> · Due {formatDate(item.due, zone, { weekday: "short", hour: "numeric", minute: "2-digit" })}</span>}</p>
-          <h3>{item.title}</h3></div>
+          <h3>{item.title}</h3><Overview item={item} /></div>
         <div className="session-summary"><Icon name="chart" width={17} /> {next.minutes} min session · {sessions.filter(s => s.assignmentId === item.id && !s.done).reduce((sum, s) => sum + s.minutes, 0)} min total left</div>
         {activeFocus?.target.sessionId === next.id && <span className="badge focus-state"><Icon name="clock" width={16} />{activeFocus.runningSince === null ? "Focus paused" : "Focus active"}</span>}
         <div className="button-row">
@@ -79,7 +80,7 @@ export function Today({ workspace, sessions, today, open, toggle, inbox, week, a
       <div className="group">{upcoming.map(value => {
         const assignment = assignments.find(entry => entry.id === value.assignmentId)!;
         return <button className="settings-row" key={value.id} onClick={() => open(assignment.id, value.id)}>
-          <span><strong>{assignment.title}</strong><small className="settings-detail muted">{formatDate(value.start, zone, dateTime)} · {assignment.course} · {value.minutes} min</small></span>
+          <span><strong>{assignment.title}</strong><Overview item={assignment} /><small className="settings-detail muted">{formatDate(value.start, zone, dateTime)} · {assignment.course} · {value.minutes} min</small></span>
           <Icon name="chevron" width={16} />
         </button>;
       })}</div>
@@ -145,7 +146,7 @@ export function Inbox({ workspace, today, open, save, filters, setFilters }: {
               return <button className="settings-row coursework-row" key={item.id} onClick={() => open(item.id)}>
                 <span><small className={review(item) && !item.done ? "settings-detail warning" : shortage ? "settings-detail accent" : scheduled.length ? "settings-detail success-text" : "settings-detail muted"}>
                   {item.course}{review(item) && !item.done ? " · Check due date" : shortage ? ` · ${shortage}m unscheduled` : scheduled.length ? " · Scheduled" : item.due === null ? " · Undated" : ""}</small>
-                  <strong>{item.title}</strong>
+                  <strong>{item.title}</strong><Overview item={item} />
                   <small className="settings-detail muted">{item.due !== null ? `${!item.done && item.due < Date.now() ? "Overdue" : "Due"} ${formatDate(item.due, zone, dateTime)}` : "No due date"}
                     {item.steps.length > 0 && ` · ${item.steps.length} ${item.steps.length === 1 ? "step" : "steps"}`}
                     {item.estimate && ` · ${item.estimate} min`}{item.canvas && ` · ${canvasKindLabel(item.canvas.kind)} · Canvas: ${canvasStatusLabel(item.canvas.submissionStatus, item.canvas.submitted)}`}
@@ -235,7 +236,7 @@ export function Week({ day, selectDay, singleDay, today, sessions, assignments, 
         <div className="split section-heading"><h2 className="group-heading warning">Unscheduled to-dos</h2><span className="muted small">{unscheduled.length} {unscheduled.length === 1 ? "item" : "items"}</span></div>
         <div className="group">
           {visibleUnscheduled.map(({ item, shortage }) => <div className="settings-row coursework-row" key={item.id}>
-            <div><small className={shortage ? "settings-detail warning" : "settings-detail muted"}>{shortage > 0 && `${shortage} min short · `}{item.due !== null ? `Due ${formatDate(item.due, zone, dateTime)}` : "Undated"}</small><strong>{item.title}</strong><small className="settings-detail muted">{item.course}</small></div>
+            <div><small className={shortage ? "settings-detail warning" : "settings-detail muted"}>{shortage > 0 && `${shortage} min short · `}{item.due !== null ? `Due ${formatDate(item.due, zone, dateTime)}` : "Undated"}</small><strong>{item.title}</strong><Overview item={item} /><small className="settings-detail muted">{item.course}</small></div>
             <button className="secondary-button" aria-label={`Plan ${item.title}`} onClick={() => open(item.id)}>Plan</button>
           </div>)}
           {unscheduled.length > unscheduledLimit && <div className="settings-row unscheduled-toggle">

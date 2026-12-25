@@ -13,6 +13,8 @@ export type Preferences = {
 };
 export type Step = { id: string; title: string; done: boolean; minutes?: number };
 export type Assignment = {
+  guide?: import("./study").StudyGuide;
+  notes?: string;
   id: string;
   title: string;
   course: string;
@@ -95,6 +97,9 @@ export function importCanvas(workspace: Workspace, canvas: NonNullable<SetupData
     for (const source of retainedSources) aliases.set(source, localId);
     const next: Assignment = {
       id: localId, title: item.title, course: item.course,
+      notes: previous?.notes,
+      guide: previous?.title === item.title && (item.instructions ?? previous.instructions) === previous.instructions
+        ? previous.guide : undefined,
       due: item.dueAt && Number.isFinite(Date.parse(item.dueAt)) ? Date.parse(item.dueAt) : null,
       instructions: item.instructions ?? previous?.instructions ?? "", steps: previous?.steps ?? [],
       estimate: previous?.estimate ?? null, done: previous?.done ?? item.submitted,

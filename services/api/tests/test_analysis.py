@@ -18,7 +18,14 @@ SOURCE = {"title": "Lab", "instructions": "Check code. https://example.org/priva
 STEP = {"title": "Run the tests", "minutes": 20, "evidence": "Check code."}
 
 
-def client(step=STEP, config=SETTINGS, status=200):
+GUIDE = {
+    "summary": "Check the lab code.", "complexity": 4, "rationale": "One short testing task.",
+    "concepts": ["A test compares an observed output to an expected result."],
+    "example": "For addition, check that 2 + 3 returns 5.", "missing": [],
+}
+
+
+def client(step=STEP, config=SETTINGS, status=200, guide=GUIDE):
     def handle(request):
         if request.url.path.endswith("/jwks.json"):
             return httpx.Response(200, json={"keys": [PUBLIC_JWK]})
@@ -31,7 +38,7 @@ def client(step=STEP, config=SETTINGS, status=200):
         assert json.loads(body["messages"][1]["content"]) == {
             "title": "Lab", "instructions": "Check code. [redacted] [redacted]",
         }
-        content = json.dumps({"steps": [step]})
+        content = json.dumps({"steps": [step], "guide": guide})
         return httpx.Response(status, json={"choices": [{"message": {"content": content}}]})
 
     return TestClient(create_app(config, httpx.MockTransport(handle)))
@@ -46,7 +53,7 @@ def test_review_plan(native):
             app.cookies.set(ACCESS, token())
             result = app.post(WEB, headers=HEADERS, json=SOURCE)
         assert result.status_code == 200
-        assert result.json() == {"steps": [STEP]}
+        assert result.json() == {"steps": [STEP], "guide": GUIDE}
         assert result.headers["cache-control"] == "no-store"
 
 
@@ -92,3 +99,10 @@ def test_local_preview_is_explicit_and_limited_to_loopback():
         assert app.post("https://public.example/v1/auth/assignment-plan", headers=headers, json=SOURCE).status_code == 401
     with TestClient(api, base_url="http://localhost", client=("192.0.2.1", 4000)) as app:
         assert app.post(WEB, headers=headers, json=SOURCE).status_code == 401
+
+@pytest.mark.parametrize("change", [{"complexity": 0}, {"complexity": 11}, {"complexity": True},
+                                    {"summary": " "}, {"concepts": [""]}, {"example": ""}])
+def test_reject_invalid_guide(change):
+    with client(guide={**GUIDE, **change}) as app:
+        app.cookies.set(ACCESS, token())
+        assert app.post(WEB, headers=HEADERS, json=SOURCE).status_code == 502

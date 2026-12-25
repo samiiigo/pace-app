@@ -470,3 +470,15 @@ input.search-box { border-radius: 999px; padding-left: 44px; padding-right: 16px
 .account-error { color: var(--warning-ink); font-size: 12px; padding: 6px 10px; }
 .account-mobile-trigger .account-avatar { width: 22px; height: 22px; font-size: 10px; }
 .account-mobile-trigger[aria-expanded="true"] { background: var(--soft); color: var(--tint); }
+
+.study-overview { display: grid; gap: 5px; margin: 3px 0; min-width: 0; text-align: left; }
+.study-summary { font: 400 14px/1.45 var(--font-body); color: var(--muted); overflow-wrap: anywhere; }
+.study-overview.expanded .study-summary { font-size: 16px; color: var(--text); }
+.study-meter { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--muted); font: 500 12px/1.5 var(--font-body); }
+.study-meter b { color: var(--text); font-variant-numeric: tabular-nums; }
+.meter-bars { display: inline-flex; gap: 2px; }
+.meter-bars > span { width: 7px; height: 8px; border-radius: 2px; background: var(--border); }
+.meter-bars > .filled { background: var(--tint); }
+.expanded .meter-bars > span { height: 10px; width: 10px; }
+.guide-notes summary { color: var(--tint); font-weight: 600; cursor: pointer; }
+.guide-notes p { margin-top: 10px; overflow-wrap: anywhere; }

@@ -10,11 +10,13 @@
   },
   "dependencies": {
     "next": "^16.5.2",
+    "pdfmake": "^0.2.23",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/pdfmake": "^0.2.13",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "typescript": "^7.0.2"

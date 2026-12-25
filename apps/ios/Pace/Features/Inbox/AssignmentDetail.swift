@@ -1,6 +1,10 @@
 import SwiftUI
 
 struct AssignmentEdits: Codable {
+    var notes: String?
+    var guide: StudyGuide?
+    var guideTitle: String?
+    var guideInstructions: String?
     var estimateMinutes: Int?
     var steps: [InboxAssignment.Step]?
     var stepCompletion: [InboxAssignment.Step.ID: Bool] = [:]
@@ -79,6 +83,7 @@ struct AssignmentDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 header
+                StudyCard(item: assignment, edits: $edits) { showingSuggestion = true }
                 effort
                 actionPlan
                 if let deliverables = assignment.deliverables, !deliverables.isEmpty {
@@ -145,13 +150,18 @@ struct AssignmentDetail: View {
         }
         .sheet(item: $editor, content: editorSheet)
         .sheet(isPresented: $showingSuggestion) {
-            PlanPreview(assignment: assignment, replacing: !steps.isEmpty) { suggestion in
+            PlanPreview(assignment: assignment, notes: edits.notes, replacing: !steps.isEmpty) { suggestion, replacePlan in
                 var updated = edits
-                updated.steps = suggestion.steps.map {
-                    InboxAssignment.Step(id: UUID().uuidString, title: $0.title, minutes: $0.minutes)
+                if replacePlan {
+                    updated.steps = suggestion.steps.map {
+                        InboxAssignment.Step(id: UUID().uuidString, title: $0.title, minutes: $0.minutes)
+                    }
+                    updated.stepCompletion = [:]
+                    updated.estimateMinutes = suggestion.total
                 }
-                updated.stepCompletion = [:]
-                updated.estimateMinutes = suggestion.total
+                updated.guide = suggestion.guide
+                updated.guideTitle = assignment.title
+                updated.guideInstructions = assignment.instructions
                 edits = updated
                 showingSuggestion = false
             }
@@ -240,10 +250,6 @@ struct AssignmentDetail: View {
                 }.font(.subheadline.weight(.semibold)).paceButton()
             }.padding(.horizontal, 4)
             VStack(alignment: .leading, spacing: 0) {
-                Button("Plan with AI", systemImage: "sparkles") {
-                    showingSuggestion = true
-                }.padding(16)
-                Divider()
                 if steps.isEmpty {
                     Text("No steps available").foregroundStyle(palette.secondary).padding(16)
                 }
@@ -524,8 +530,9 @@ private struct SessionEditor: View {
 
 private struct PlanPreview: View {
     let assignment: InboxAssignment
+    let notes: String?
     let replacing: Bool
-    let apply: (PlanSuggestion) -> Void
+    let apply: (PlanSuggestion, Bool) -> Void
 
     @EnvironmentObject private var auth: PaceAuth
     @Environment(\.dismiss) private var dismiss
@@ -537,6 +544,17 @@ private struct PlanPreview: View {
         NavigationStack {
             List {
                 if let suggestion {
+                    Section("Study guide") {
+                        StudyOverview(guide: suggestion.guide, expanded: true)
+                        Text(suggestion.guide.rationale).font(.caption)
+                        ForEach(suggestion.guide.concepts.indices, id: \.self) { i in
+                            Text(verbatim: suggestion.guide.concepts[i])
+                        }
+                        Text(verbatim: suggestion.guide.example)
+                        ForEach(suggestion.guide.missing.indices, id: \.self) { i in
+                            Text(verbatim: suggestion.guide.missing[i])
+                        }
+                    }
                     Section("Suggested steps · \(suggestion.total) min") {
                         ForEach(suggestion.steps.indices, id: \.self) { index in
                             let step = suggestion.steps[index]
@@ -548,13 +566,14 @@ private struct PlanPreview: View {
                         }
                     }
                     Section {
+                        Button("Save study guide only") { apply(suggestion, false) }
                         Text(replacing ? "Applying replaces all steps, including completed ones, and updates the estimate." : "Applying saves these steps and updates the estimate.")
-                        Button(replacing ? "Replace steps and estimate" : "Apply plan") { apply(suggestion) }
+                        Button(replacing ? "Replace steps and estimate" : "Apply plan") { apply(suggestion, true) }
                     }
                 } else {
                     Section {
                         Text(assignment.title).font(.headline)
-                        Text("Pace sends the assignment title and instructions to OpenRouter and its model provider. Review the suggested steps and estimate before saving.")
+                        Text("Pace sends the assignment title, instructions and saved study material to OpenRouter and its model provider. Review the suggested steps and estimate before saving.")
                         if assignment.instructions?.isEmpty != false {
                             Text("Only the title is available. Expect a general plan.").foregroundStyle(.secondary)
                         }
@@ -575,7 +594,9 @@ private struct PlanPreview: View {
                 problem = nil
                 defer { loading = false }
                 do {
-                    suggestion = try await auth.suggestPlan(title: assignment.title, instructions: assignment.instructions ?? "")
+                    let material = notes.flatMap { $0.isEmpty ? nil : "Study material:\n" + $0 }
+                    let source = [assignment.instructions, material].compactMap { $0 }.joined(separator: "\n\n")
+                    suggestion = try await auth.suggestPlan(title: assignment.title, instructions: source)
                 } catch {
                     problem = error.localizedDescription
                 }

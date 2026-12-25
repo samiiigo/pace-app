@@ -77,7 +77,8 @@ struct AppRouter: View {
             .navigationDestination(item: $assignmentRoute, destination: assignmentDetail)
         }
         .fullScreenCover(isPresented: $showingFocus) {
-            FocusView(focus: $plan.activeFocus, onSave: recordEffort)
+            let current = plan.inboxAssignments.first { $0.id == plan.activeFocus?.target.assignmentID }
+            FocusView(guide: current.map { plan.guide(for: $0) }, focus: $plan.activeFocus, onSave: recordEffort)
         }
         .preferredColorScheme(appearance == "Light" ? .light : appearance == "Dark" ? .dark : nil)
         .tint(.blue)
