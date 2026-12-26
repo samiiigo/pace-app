@@ -2,7 +2,7 @@
 
 Pace uses its existing Supabase Auth project for identity, password storage,
 email verification, password recovery, token issuance and session revocation.
-FastAPI exposes browser and native session endpoints; Next.js is only a UI and does
+The Rust API exposes browser and native session endpoints; Next.js is only a UI and does
 not own authentication or run a second application backend.
 
 ## Activate live authentication
@@ -103,7 +103,7 @@ References: [Google provider](https://supabase.com/docs/guides/auth/social-login
 All routes require an exact approved browser Origin. Auth responses are
 non-cacheable, password validation errors do not echo secrets, and Supabase
 tokens remain in HttpOnly SameSite=Strict host-only cookies scoped to auth
-routes. Cookies are Secure for HTTPS app origins. FastAPI validates issued
+routes. Cookies are Secure for HTTPS app origins. The Rust API validates issued
 access tokens using the existing verifier. Web Locks serialize session
 changes in supported browsers and cross-tab storage events recheck identity.
 There is no replica-local user session state and no new DB migration.
@@ -147,7 +147,7 @@ The iOS account plan is stored in a separate protected JSON file per verified UU
 
 ```sh
 cd services/api
-.venv/bin/python -m pytest
+cargo test --locked
 cd ../../apps/web
 npm run test:canvas
 npm run build

@@ -2,13 +2,34 @@
 
 AI-powered academic planner that turns Canvas assignments into actionable steps, estimates effort, and schedules study sessions around your availability.
 
+## Run web and API with Docker
+
+With Docker running and Compose 2.24 or newer, run this from the repository root.
+
+```sh
+docker compose up --build -d --wait
+```
+
+Open [Pace](http://127.0.0.1:3000) or the [API docs](http://127.0.0.1:8000/docs).
+Both ports are bound to loopback. The web container runs the production Next.js build,
+so the development-only preview login is hidden.
+
+For sign-in, copy `services/api/.env.example` to `services/api/.env` if needed, then
+set `SUPABASE_PUBLISHABLE_KEY` there. See the [authentication setup guide](docs/authentication.md)
+for provider and redirect settings. Run `docker compose up -d --wait` again after
+editing the file. Only the API receives these settings. Compose builds the web
+client with the browser-facing API origin on port 8000.
+
+Use `docker compose logs -f` to follow both services and `docker compose down`
+to stop them.
+
 ## Development
 
 Open `apps/ios/Pace.xcodeproj` in Xcode, select the Pace scheme and an iOS 17 or newer simulator, and press Run. Use Product → Test to run the UI test suite.
 
 For the Next.js client, run `npm ci` and `npm run dev` from `apps/web`.
 
-The centralized FastAPI service is in [services/api](services/api/README.md). It validates Supabase Auth access tokens for iOS, web and future Android clients. Run it separately on port 8000. Web and iOS clients support email/password, Google and Microsoft sign-in through the centralized FastAPI service. See the [authentication setup guide](docs/authentication.md) to configure live sign-in. Planner data remains local and is separated by signed-in account. Canvas credentials are independent of Pace sign-in.
+The centralized Rust API service is in [services/api](services/api/README.md). It validates Supabase Auth access tokens for iOS, web and future Android clients. Run it separately on port 8000. Web and iOS clients support email/password, Google and Microsoft sign-in through the centralized Rust API service. See the [authentication setup guide](docs/authentication.md) to configure live sign-in. Planner data remains local and is separated by signed-in account. Canvas credentials are independent of Pace sign-in.
 
 ### AI study plans
 
@@ -21,7 +42,7 @@ Consult the [architecture plan](<docs/Pace - Canvas Study Planner Requirements a
 
 ### Personal Canvas testing
 
-Run the [FastAPI service](services/api/README.md) on port 8000 and enable
+Run the [Rust API service](services/api/README.md) on port 8000 and enable
 `PACE_PERSONAL_CANVAS_IMPORT=1` in its local ignored `.env`. Keep the flag off
 on public/shared deployments. In web setup or **Settings → Canvas & Outlook**,
 choose **Continue to local preview** on the development login screen, then **Connect Canvas**. Use your own Texas State Canvas access token
@@ -59,7 +80,7 @@ The local plan lives in a protected JSON file in Application Support. On first l
 
 ### iOS personal import preview
 
-Run FastAPI locally on port 8000. With the Debug iOS simulator, open
+Run the Rust API locally on port 8000. With the Debug iOS simulator, open
 **Continue to local preview**, then **Settings → Canvas & Outlook → Import Canvas coursework**. The simulator
 defaults to the local API. To override, add `PACE_API_BASE_URL` under
 **Product → Scheme → Edit Scheme → Run → Arguments → Environment Variables**

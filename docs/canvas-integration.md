@@ -2,7 +2,7 @@
 
 ## 1. Personal testing (implemented)
 
-FastAPI is the only Canvas API integration. Both launch clients use its
+The Rust API is the only Canvas API integration. Both launch clients use its
 `/v1/canvas/personal` endpoint. There is no separate Node.js Canvas backend.
 Canvas is the source of coursework and submission state; Pace owns the
 student's estimates, study sessions, steps, and progress.
@@ -27,14 +27,11 @@ do not ask other students to paste personal tokens.
 
 ### Start the backend and clients
 
-Install Python 3.12 locally if it is not installed (the API needs Python 3.10+;
-the container and CI use 3.12).
+Install stable Rust and Cargo, then prepare the API configuration.
 
 ```sh
 cd services/api
-python3.12 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e '.[test]'
+cargo build --locked
 cp -n .env.example .env
 ```
 
@@ -47,11 +44,10 @@ PACE_CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
 PACE_CANVAS_CONNECTION_KEY=<generated Fernet key>
 ```
 
-Generate the connection encryption key **once** using the activated Python
-environment (never use a Canvas token as this key):
+Generate the connection encryption key **once** with OpenSSL. Save the output in the private API environment.
 
 ```sh
-python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
+openssl rand -base64 32 | tr '/+' '_-'
 ```
 
 Copy the result into the ignored `.env`. Keep this key stable across API restarts
@@ -63,11 +59,11 @@ service-role key or Canvas token is needed to start the backend. Leave the
 personal preview off in staging and production. Run locally:
 
 ```sh
-uvicorn pace_api.main:create_app --factory --env-file .env --reload
+cargo run --locked
 ```
 
 - **Web:** in another terminal, run `cd apps/web && npm ci && npm run dev`.
-  Development defaults to FastAPI on port 8000, using the same loopback hostname
+  Development defaults to the Rust API on port 8000, using the same loopback hostname
   as the web page. To override, copy
   `apps/web/.env.example` to `.env.local` in that directory and set
   `NEXT_PUBLIC_PACE_API_BASE_URL` to the trusted Pace API origin. If Next.js
@@ -242,7 +238,7 @@ are needed. Later features such as file extraction require separate approved sco
    verified Pace principal and an approved institution configuration.
 2. Create a short-lived, single-use OAuth state tied to the Pace account and
    originating client. Open Canvas consent in the system browser.
-3. Exchange the returned authorization code on FastAPI only, using the
+3. Exchange the returned authorization code on the Rust API server, using the
    institution's client secret. Link the verified Canvas host and account ID to
    the Pace user. Never send the secret or Canvas refresh token to any client.
 4. Store provider access and refresh tokens encrypted in server-side,

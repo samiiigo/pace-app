@@ -177,11 +177,11 @@ Replan on edits, newly busy time, missed sessions, completed steps or revised es
 
 # 8  Scalable architecture
 
-Start with one modular Python/FastAPI codebase and separate API and worker processes. Keep API replicas stateless and independent of session affinity. Supabase Auth issues access tokens; the API verifies them using cached public keys and derives ownership from the token. Keep scheduling and estimation pure and testable without a network. Split worker pools when a slow queue affects another feature. This lets one developer ship a complete product while retaining independent scaling for expensive jobs.
+Start with one modular Rust codebase using Axum and separate API and worker processes. Keep API replicas stateless and independent of session affinity. Supabase Auth issues access tokens; the API verifies them using cached public keys and derives ownership from the token. Keep scheduling and estimation pure and testable without a network. Split worker pools when a slow queue affects another feature. This lets one developer ship a complete product while retaining independent scaling for expensive jobs.
 
 ```mermaid
 flowchart TD
-  M["iOS"] --> A["FastAPI API"]
+  M["iOS"] --> A["Rust API"]
   W["Next.js on Vercel"] --> A
   A --> D[("PostgreSQL and outbox")]
   T["Scheduled dispatcher"] --> D
@@ -201,8 +201,8 @@ flowchart TD
 | - | - |
 | Client | Swift and SwiftUI for iOS. Next.js and TypeScript for web. Both clients use the shared OpenAPI contracts. Adapt desktop grid, secure storage, notifications and deep links per platform. |
 | Identity | Managed OpenID Connect provider such as Supabase Auth. One internal student identity across devices with separate school and calendar grants. |
-| API | FastAPI, Supabase JWT verification, OpenAPI, Alembic and Supabase PostgreSQL. Own authorization, preferences, previews, commands, optimistic locking and OAuth callbacks. |
-| Workers | Canvas sync and document parsing, model adapter, Python scheduling library, provider reconciliation and reminders. Keep credentials out of the model. |
+| API | Rust API, Supabase JWT verification, OpenAPI, SQL and Supabase PostgreSQL. Own authorization, preferences, previews, commands, optimistic locking and OAuth callbacks. |
+| Workers | Canvas sync and document parsing, model adapter, Rust scheduling library, provider reconciliation and reminders. Keep credentials out of the model. |
 | Storage | Supabase PostgreSQL for records and transactions. Private Supabase Storage for temporary handouts. Key Vault for secrets. |
 | Runtime | Azure Container Apps and Service Bus. Deploy API, worker, scheduled dispatcher and migration commands from one pinned image. Use managed identities, OpenTelemetry and Application Insights. |
 
@@ -221,12 +221,12 @@ pace/
 │   ├── android/             # Future Android client
 │   └── web/                 # Next.js and TypeScript
 ├── services/
-│   ├── api/                 # FastAPI API
+│   ├── api/                 # Rust API
 │   └── worker/              # AI processing and background jobs
 ├── packages/
 │   ├── contracts/           # OpenAPI specifications shared by the API and clients
 │   ├── scheduler/           # Deterministic scheduling algorithms
-│   └── database/            # PostgreSQL schemas and Alembic migrations
+│   └── database/            # PostgreSQL schemas and SQL migrations
 ├── infra/                   # Deployment and infrastructure
 ├── docs/                    # Architecture and product documentation
 ├── .github/                 # CI/CD workflows
@@ -371,7 +371,7 @@ Allow **11–13 development weeks to pilot** and **13–17 to public release** i
 
 3. **Provision infrastructure.** Use Bicep for Azure networking, private DNS, Container Registry, Container Apps, Key Vault, Service Bus with dead-letter queues, monitoring and budgets. Choose a region after campus review. Grant managed identities only necessary access. Configure separate Supabase projects for the database, Auth and private Storage in each environment.
 
-4. **Prepare storage.** Run additive Alembic migrations once as a job. Enable required database extensions, tenant policies, lifecycle cleanup and backups. Test an isolated [point-in-time restore](https://supabase.com/docs/guides/platform/backups).
+4. **Prepare storage.** Run additive SQL migrations once as a job. Enable required database extensions, tenant policies, lifecycle cleanup and backups. Test an isolated [point-in-time restore](https://supabase.com/docs/guides/platform/backups).
 
 5. **Build and promote.** GitHub Actions runs type checks, unit and integration suites, API contract checks and dependency and image scans. Push the backend image to Azure Container Registry. Promote the same digest through staging and production using federated deployment credentials.
 

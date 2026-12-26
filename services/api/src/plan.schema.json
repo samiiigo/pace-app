@@ -1,0 +1,115 @@
+{
+  "$defs": {
+    "StudyGuide": {
+      "additionalProperties": false,
+      "properties": {
+        "summary": {
+          "maxLength": 400,
+          "minLength": 1,
+          "title": "Summary",
+          "type": "string"
+        },
+        "complexity": {
+          "maximum": 10,
+          "minimum": 1,
+          "title": "Complexity",
+          "type": "integer"
+        },
+        "rationale": {
+          "maxLength": 240,
+          "minLength": 1,
+          "title": "Rationale",
+          "type": "string"
+        },
+        "concepts": {
+          "items": {
+            "maxLength": 900,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "title": "Concepts",
+          "type": "array"
+        },
+        "example": {
+          "maxLength": 1200,
+          "minLength": 1,
+          "title": "Example",
+          "type": "string"
+        },
+        "missing": {
+          "items": {
+            "maxLength": 900,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Missing",
+          "type": "array"
+        }
+      },
+      "required": [
+        "summary",
+        "complexity",
+        "rationale",
+        "concepts",
+        "example",
+        "missing"
+      ],
+      "title": "StudyGuide",
+      "type": "object"
+    },
+    "SuggestedStep": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "minutes": {
+          "maximum": 480,
+          "minimum": 1,
+          "title": "Minutes",
+          "type": "integer"
+        },
+        "evidence": {
+          "maxLength": 240,
+          "minLength": 1,
+          "title": "Evidence",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "minutes",
+        "evidence"
+      ],
+      "title": "SuggestedStep",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "guide": {
+      "$ref": "#/$defs/StudyGuide"
+    },
+    "steps": {
+      "items": {
+        "$ref": "#/$defs/SuggestedStep"
+      },
+      "maxItems": 10,
+      "minItems": 1,
+      "title": "Steps",
+      "type": "array"
+    }
+  },
+  "required": [
+    "guide",
+    "steps"
+  ],
+  "title": "Suggestion",
+  "type": "object"
+}

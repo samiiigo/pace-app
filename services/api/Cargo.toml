@@ -1,0 +1,31 @@
+[package]
+name = "pace-api"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+tower-http = { version = "0.6", features = ["cors", "set-header"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+jsonwebtoken = "9"
+fernet = { version = "0.2", default-features = false, features = ["rustcrypto"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "json"] }
+regex = "1"
+base64 = "0.22"
+sha2 = "0.10"
+rand = "0.8"
+dotenvy = "0.15"
+futures = "0.3"
+scraper = "0.24"
+httpdate = "1"
+indexmap = "2"
+async-stream = "0.3"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+p256 = { version = "0.13", features = ["pkcs8"] }

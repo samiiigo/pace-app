@@ -1,6 +1,6 @@
 # Pace API — authentication and Canvas
 
-FastAPI is the central application API. Supabase Auth owns account registration,
+The Rust API uses Axum and Tokio. Supabase Auth owns account registration,
 sign-in, verification, password reset, refresh and sign-out. Web clients call the cookie-backed `/v1/auth` routes; the API exchanges credentials
 with Supabase Auth and returns only the verified identity. Native clients use `/v1/native-auth` to obtain Supabase sessions, store tokens securely, and send **only the access token** to account APIs as `Authorization: Bearer <access token>`. Both platforms support email and PKCE-based Google/Microsoft signin.
 
@@ -24,15 +24,13 @@ Restarting the worker resets its counters.
 
 ## Run locally
 
-Use Python 3.10+ (3.12 matches the container).
+Install current stable Rust with Cargo. The API listens on `127.0.0.1:8000` by default.
+Set `PACE_BIND` to change the listening address. Run these commands from the repository root.
 
 ```sh
 cd services/api
-python3.12 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e '.[test]'
 cp -n .env.example .env
-uvicorn pace_api.main:create_app --factory --env-file .env --reload
+cargo run --locked
 ```
 
 The example uses Pace's Supabase project URL. Supply a different URL for staging.
@@ -83,43 +81,28 @@ The browser shows
 saved coursework immediately and applies completed courses as the refresh
 streams back. It still requests fresh data on reload.
 
-Run a repeatable benchmark from `services/api` (with the test dependencies
-installed). All requests go through a mock transport with synthetic data:
+Run the Canvas fixture tests with `cargo test --locked canvas`. The tests cover
+quota handling, coursework normalization, saved connections and streamed refreshes.
+
+To time a full import against a local mock provider, run the following from this directory.
+Set `PACE_CANVAS_MAX_CONCURRENCY=1` for a sequential run.
 
 ```sh
-python tests/benchmark_canvas.py --delay-ms 100 --runs 3
-python tests/benchmark_canvas.py --delay-ms 100 --runs 3 --concurrency 1
-python tests/benchmark_canvas.py --courses 9 --delay-ms 100 --runs 3 --remaining-quota 500
+PACE_BENCH_COURSES=5 PACE_BENCH_DELAY_MS=100 PACE_BENCH_RUNS=3 PACE_BENCH_REMAINING=500 cargo test --locked benchmark_canvas -- --ignored --nocapture
 ```
-
-On a December 20, 2026 local benchmark with five courses, 60 items and
-100 ms simulated response latency, the original sequential implementation
-took a median of 2.24 seconds. The optimized implementation took 1.22 seconds
-with accessible quiz lists and 1.12 seconds with restricted quiz lists
-(22 and 18 requests, respectively). These are synthetic comparison results,
-not measured Texas State Canvas latency. Actual network, pagination,
-processing time, and provider throttling will vary.
-
-With nine courses and simulated healthy quota, the four-request adaptive
-cap and priority for course-completing quiz-status requests reduced the
-median full refresh from 2.03 s to 1.32 s (accessible quiz lists) and from
-1.73 s to 1.22 s (restricted quiz lists). The first completed course with
-accessible quiz lists was ready in 0.61 s instead of 1.63 s in this mock.
 
 ## Account-owned Canvas sync foundation
 
 See the [production Canvas sync architecture](../../docs/canvas-sync-architecture.md)
 for database setup, separate API/worker credentials, migration, scheduled dispatcher,
-durable operations, and the authenticated cache API. Install with
-`python -m pip install -e '.[test,sync]'` to enable it. It is optional
+durable operations, and the authenticated cache API. The same Rust binary provides the API, worker and dispatcher. It is optional
 and deliberately not activated until institutional OAuth and staging validation
 are complete.
 
 ## Authentication and scaling
 
 - `GET /v1/me` retrieves only the identity authenticated by the bearer token.
-- Import `current_user` as a FastAPI dependency on future account-owned
-  endpoints; derive ownership from the principal, never request-supplied IDs.
+- Use the verified bearer identity for owner-scoped reads and commands.
 - The API enforces issuer, audience, expiry, issuance time, user UUID, role,
   session ID and signature. Anonymous, service-role and invalid tokens fail.
 - Asymmetric keys are fetched only from the configured Supabase project and
@@ -132,10 +115,25 @@ are complete.
   Anonymous and account-scoped local workspaces remain separate. iOS keeps native sessions in Keychain and uses the system browser for social login.
   Centralized planner persistence is still pending.
 
+## Deployment
+
+To run the API and the Next.js client together, see [Docker Compose setup](../../README.md#run-web-and-api-with-docker).
+
+
+Use the same publishable key, issuer, web origins and Canvas keys across replicas.
+The Rust process loads `.env` from its working directory for local development.
+Runtime variables take precedence. The container accepts the same environment
+file through `--env-file`. Start a worker with `pace-api worker --slots 2` or
+a scheduler with `pace-api worker --scheduler`. The SQL migration and database roles
+are described in the sync architecture guide.
+
 ## Tests and container
 
+Use `cargo test --locked` for the offline suite. The lease and row-level security
+test requires a disposable PostgreSQL instance. See the [integration test setup](../../docs/canvas-sync-architecture.md#scaling-and-rollout).
+
 ```sh
-python -m pytest
+cargo test --locked
 docker build -t pace-api .
 docker run --rm --env-file .env -p 127.0.0.1:8000:8000 pace-api
 ```
@@ -146,8 +144,7 @@ readiness probe (checks the source cache when account sync is configured).
 Provide runtime environment variables per deployment. Restrict
 `PACE_CORS_ORIGINS` to approved web origins and use HTTPS. Scale replicas
 independently; deploy workers separately and apply shared ingress rate
-limits before public rollout. The tests use isolated signing keys and mock Supabase and Canvas responses, so they
-do not need live user accounts or project credentials.
+limits before public rollout. Tests use temporary signing keys and local HTTP fixtures.
 
 References: [Supabase JWT verification](https://supabase.com/docs/guides/auth/jwts)
 and [Supabase signing keys](https://supabase.com/docs/guides/auth/signing-keys).

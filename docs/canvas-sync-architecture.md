@@ -3,14 +3,14 @@
 ## Production foundation
 
 The production path separates serving coursework from fetching it from Canvas.
-Pace's FastAPI service, worker processes and scheduled dispatcher can run as
+Pace's Rust API service, worker processes and scheduled dispatcher can run as
 independent deployments, with no browser affinity or in-memory job ownership.
 
 ```text
 Web / iOS / Android
       | Supabase Auth access token
       v
-Stateless FastAPI replicas ---- read cached coursework / enqueue ----+
+Stateless Rust API replicas ---- read cached coursework / enqueue ----+
                                                                     |
                       Supabase Postgres (private pace_sync schema) -+
                             ^                     ^
@@ -82,18 +82,17 @@ No authenticated client integration is enabled by this foundation.
 Use a dedicated **Pace staging** Supabase project or disposable development
 Postgres with the Supabase `auth.users` schema and roles. Do not apply the
 migration to an unrelated project. Keep a backup and validate the migration
-and role permissions in staging before production. Install the optional
-sync dependencies:
+and role permissions in staging before production. Build the Rust binary and review the SQL before applying it:
 
 ```sh
 cd services/api
-python -m pip install -e '.[test,sync]'
+cargo build --locked
 # Set PACE_SYNC_MIGRATION_DSN securely in the migration process environment.
-alembic upgrade head --sql # review generated migration SQL
-alembic upgrade head       # apply to the verified staging database
+cat migrations/0001_canvas_sync.sql
+psql "$PACE_SYNC_MIGRATION_DSN" -v ON_ERROR_STOP=1 -f migrations/0001_canvas_sync.sql
 ```
 
-The migration uses `PACE_SYNC_MIGRATION_DSN` from the environment. Use a
+Apply the SQL once on a new database. Existing databases at `0001_canvas_sync` already have this schema. Use PostgreSQL connection URLs for the API and worker DSNs. Use a
 migration-only privileged connection capable of creating the two NOLOGIN
 group roles and private schema. Provision two separate LOGIN roles outside
 the migration with generated passwords, membership in `pace_sync_api` or
@@ -101,8 +100,7 @@ the migration with generated passwords, membership in `pace_sync_api` or
 creation or unrelated application permissions. Verify effective grants;
 do not reuse the migration role or Supabase service-role key. Configure
 verified TLS for remote database connections. Use the database direct or
-compatible transaction-pooler endpoint; the store disables prepared
-statements and keeps owner context transaction-local.
+a pooler that supports prepared statements. The API sets the owner ID inside each transaction.
 
 Supply runtime secrets through the hosting environment (not source control):
 
@@ -122,9 +120,9 @@ are gated on an approved Canvas OAuth integration.
 Run each command as a separate process/container from `services/api`:
 
 ```sh
-uvicorn pace_api.main:create_app --factory
-python -m pace_api.sync.worker --slots 2
-python -m pace_api.sync.worker --scheduler
+cargo run --locked
+cargo run --locked -- worker --slots 2
+cargo run --locked -- worker --scheduler
 ```
 
 Set `PACE_PERSONAL_CANVAS_IMPORT=0` in shared deployments. With sync DSNs
@@ -157,7 +155,7 @@ storage, staging migration/role tests, and realistic load testing. The
 existing personal-preview path continues to work while those are completed.
 
 To verify actual Postgres locking, RLS, cache pagination and fenced writes,
-run `pytest tests/test_sync_postgres.py` with `PACE_SYNC_TEST_DSN` pointing to
+run `cargo test --locked worker:: -- --ignored` with `PACE_SYNC_TEST_DSN` pointing to
 an **empty, disposable, already migrated** test database and explicitly set
 `PACE_SYNC_TEST_ALLOW_MUTATION=1`. The test requires migration-role
 permissions for synthetic users and test-only role switching. It skips unless
